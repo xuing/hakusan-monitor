@@ -1,4 +1,3 @@
-import { Empty } from "@/components/common/empty";
 import { SectionCard } from "@/components/common/section-card";
 import { useLive } from "@/hooks/live-context";
 import { useNow } from "@/hooks/use-now";
@@ -25,6 +24,20 @@ export function NodesDown() {
   const maintPools = new Set(snap.pools.filter((p) => p.gpu?.maint).map((p) => p.id));
   const groups = groupDownNodes(nd, maintPools);
 
+  if (groups.length === 0) {
+    return (
+      <section className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3">
+        <h2 className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
+          {t("section.nodesdown")}
+        </h2>
+        <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+          <span aria-hidden className="h-2 w-2 shrink-0 rounded-full bg-ok" />
+          {t("nodesdown.none")}
+        </span>
+      </section>
+    );
+  }
+
   return (
     <SectionCard
       title={t("section.nodesdown")}
@@ -33,15 +46,11 @@ export function NodesDown() {
       className="h-full"
       bodyClassName="flex min-h-0 flex-col"
     >
-      {groups.length === 0 ? (
-        <Empty>✓ {t("nodesdown.none")}</Empty>
-      ) : (
-        <div className="max-h-72 divide-y divide-border overflow-y-auto pe-1 xl:max-h-none xl:min-h-0 xl:flex-1">
-          {groups.map((g) => (
-            <DownEntry key={g.key} g={g} pools={snap.pools} t={t} />
-          ))}
-        </div>
-      )}
+      <div className="max-h-72 divide-y divide-border overflow-y-auto pe-1 xl:max-h-none xl:min-h-0 xl:flex-1">
+        {groups.map((g) => (
+          <DownEntry key={g.key} g={g} pools={snap.pools} t={t} />
+        ))}
+      </div>
     </SectionCard>
   );
 }

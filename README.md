@@ -151,7 +151,7 @@ A JSON file named by `HM_SITE` overrides any of these. Every key is optional;
 | Key | Meaning |
 |---|---|
 | `name`, `cluster`, `org` | display name, cluster name, and the organisation named in the footer note |
-| `links.home`, `links.outside_hardware` | footer link; link on hardware that no partition schedules |
+| `links.home`, `links.outside_hardware` | footer link; link for hardware/services outside Slurm (`OutsideCard` for unpartitioned nodes, or an overview notice when `pool.outsideNote` is set) |
 | `job_submit_lua` | path of the submit plugin on the cluster, for its defaults (`HM_JOB_SUBMIT_LUA` wins) |
 | `pools` | in display order; `nodes` is a regular expression on the node name, the first match wins; nodes no rule matches are grouped automatically |
 | `gpus` | label and memory per gres type, in display order |

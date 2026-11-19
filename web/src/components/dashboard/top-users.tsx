@@ -91,7 +91,7 @@ function PoolPanel({ usage, snap, t }: { usage: PoolUsage; snap: Snapshot; t: TF
         multiLabel={t("users.multiGpu")}
         // a pool in focus is drawn the way its own card draws it, kept short
         {...(single ? occupancyMode(single, snap) : {})}
-        className={single ? "max-h-72" : "aspect-[4/3]"}
+        className={single ? "max-h-72" : "aspect-[4/3] @4xl:aspect-[16/10] @6xl:aspect-[16/9]"}
       />
     </section>
   );

@@ -9,11 +9,14 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { LivePending } from "@/components/common/live-pending";
 import { useLive } from "@/hooks/live-context";
 import { useResourceFilter } from "@/hooks/resource-filter-context";
+import { cn } from "@/lib/utils";
 
 export default function OverviewPage() {
   const { snap } = useLive();
   const { filter } = useResourceFilter();
   if (!snap) return <LivePending fallback={<LoadingSkeleton />} />;
+
+  const hasNodesDown = (filter === "all" ? snap.nodes_down : snap.nodes_down.filter((n) => n.pool === filter)).length > 0;
 
   return (
     <div className="space-y-4">
@@ -33,14 +36,21 @@ export default function OverviewPage() {
             <QueueInsights />
           </div>
         )}
-        {/* side by side once the screen holds both: the users card keeps its
-            two rankings in columns, the node list is narrow by nature */}
-        <div className="min-w-0 lg:col-span-12 xl:col-span-8">
+        {/* side by side when there are down nodes; otherwise TopUsers takes
+            the full row and the healthy status bar sits compactly beneath */}
+        <div className={cn("min-w-0 lg:col-span-12", hasNodesDown && "xl:col-span-8")}>
           <TopUsers />
         </div>
         {/* beside the users card it takes that card's height (contain:size
-            keeps its own long list from stretching the row) and scrolls */}
-        <div className="min-w-0 lg:col-span-12 xl:col-span-4 xl:min-h-0 xl:overflow-hidden xl:[contain:size]">
+            keeps its own long list from stretching the row) and scrolls;
+            when empty it spans the row without contain:size so it keeps its
+            own compact height */}
+        <div
+          className={cn(
+            "min-w-0 lg:col-span-12",
+            hasNodesDown && "xl:col-span-4 xl:min-h-0 xl:overflow-hidden xl:[contain:size]",
+          )}
+        >
           <NodesDown />
         </div>
       </div>
