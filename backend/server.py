@@ -67,14 +67,22 @@ def public_location(public_url, path, query=""):
 
 
 def _normalize_alt_path(raw: str) -> str:
-    """Normalize an alternate UI mount prefix ('/agy'), or '' when disabled/unsafe."""
+    """Normalize an alternate UI mount prefix ('/agy'), or '' when disabled/unsafe.
+    Segments are letters, digits, '_', '-' and inner dots, so the slash
+    redirect's relative Location can never read as a URL scheme ('new:ui/')."""
     cleaned = raw.strip().strip("/")
     if not cleaned:
         return ""
     segs = cleaned.split("/")
-    if any(seg in ("", ".", "..") for seg in segs) or segs[0] == "api":
+    if not all(re.fullmatch(r"[A-Za-z0-9_-][A-Za-z0-9._-]*", seg) for seg in segs) or segs[0] == "api":
         return ""
     return "/" + "/".join(segs)
+
+
+def alt_shadows_main(prefix: str, main_assets) -> bool:
+    """True when the alternate UI's prefix would hide files of the main build
+    ('/assets' over Vite's /assets/*), so it must not be mounted."""
+    return bool(prefix) and any(p == prefix or p.startswith(prefix + "/") for p in main_assets)
 
 
 def _resolve_dir(raw: str) -> str:
@@ -756,6 +764,9 @@ def main():
     Handler.engine = eng
     Handler.static_assets = load_static_assets(FRONTEND)
     Handler.alt_assets = load_static_assets(CFG["alt_ui_dir"]) if CFG["alt_ui_dir"] else {}
+    if Handler.alt_assets and alt_shadows_main(CFG["alt_ui_path"], Handler.static_assets):
+        print(f"  note: alt UI not mounted: {CFG['alt_ui_path']}/ would hide files of {FRONTEND}", flush=True)
+        Handler.alt_assets = {}
     CFG["build"] = build_id(Handler.static_assets)
     # Sample in the background so the port binds immediately; early requests get
     # an explicit warming-up response and never perform collection themselves.

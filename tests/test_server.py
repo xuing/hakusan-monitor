@@ -10,7 +10,7 @@ import unittest
 from unittest.mock import patch
 
 from backend.server import (
-    CFG, Engine, Handler, ThreadingHTTPServer, _normalize_alt_path, build_id, load_static_assets,
+    CFG, Engine, Handler, ThreadingHTTPServer, _normalize_alt_path, alt_shadows_main, build_id, load_static_assets,
 )
 
 
@@ -207,6 +207,17 @@ class ServerBehaviorTests(unittest.TestCase):
         self.assertEqual(_normalize_alt_path("/api/foo"), "")
         self.assertEqual(_normalize_alt_path("/../etc"), "")
         self.assertEqual(_normalize_alt_path("/agy/../x"), "")
+        self.assertEqual(_normalize_alt_path("/new:ui"), "")
+        self.assertEqual(_normalize_alt_path("/a%2e%2e"), "")
+        self.assertEqual(_normalize_alt_path("/v2.1/ui"), "/v2.1/ui")
+
+    def test_alt_ui_prefix_never_hides_main_build_files(self):
+        main_assets = {"/index.html": None, "/assets/app-1.js": None, "/robots.txt": None}
+        self.assertTrue(alt_shadows_main("/assets", main_assets))
+        self.assertTrue(alt_shadows_main("/robots.txt", main_assets))
+        self.assertFalse(alt_shadows_main("/agy", main_assets))
+        self.assertFalse(alt_shadows_main("/asset", main_assets))
+        self.assertFalse(alt_shadows_main("", main_assets))
 
     def test_login_snapshot_never_fetches_in_request_thread(self):
         engine = object.__new__(Engine)

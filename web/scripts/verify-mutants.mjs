@@ -53,9 +53,9 @@ const MUTANTS = [
   ["M11", "src/lib/slurm.ts", "return Number.isFinite(sec) && sec > 0 ? startMs + sec * 1000 : undefined;",
     "return Number.isFinite(sec) ? startMs + sec * 1000 : undefined;",
     "P5 shorter-never-worse", "F1: no time limit (timeSec 0) reads as a job that ends now"],
-  ["M12", "src/lib/node-select.ts", "0xff - Math.min(byName.get(n)!.gpus, req.gpusPerNode)",
-    "0xff - byName.get(n)!.gpus",
-    "P4 lone-waiter-starts", "a GPU job's node weight counts spare GPUs it will not use"],
+  ["M12", "src/lib/node-select.ts", "  const bestSet = new Set(best);\n",
+    "  const bestSet = new Set(best);\n  for (const n of order) if (bestSet.has(n) && byName.get(n)!.gpus > req.gpusPerNode && req.gpusPerNode > 0 && maxNodes > 0) take(n);\n",
+    "P4 lone-waiter-starts", "a node with spare GPUs is taken first, whole, as if it weighed less"],
 ];
 
 const only = process.argv.slice(2);

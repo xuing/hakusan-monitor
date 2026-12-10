@@ -597,6 +597,16 @@ export const en = {
 
   "footer.disclaimer": "Community dashboard · not an official {org} service.",
 
+  "altUi.button": "New UI",
+
+  "altUi.title": "Try the new UI",
+
+  "altUi.body": "An experimental frontend written by agy (Antigravity), sharing the same live data. You can switch back anytime.",
+
+  "altUi.open": "Open",
+
+  "altUi.close": "Close",
+
   // data tables
   "table.search": "Search…",
   "table.columns": "Columns",

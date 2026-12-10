@@ -596,6 +596,16 @@ export const zh: Record<TranslationKey, string> = {
 
   "footer.disclaimer": "社区面板 · 非 {org} 官方服务。",
 
+  "altUi.button": "新版界面",
+
+  "altUi.title": "新版前端体验",
+
+  "altUi.body": "由 agy（Antigravity）重新设计的实验版界面，共用同一套实时数据，随时可切回经典版。",
+
+  "altUi.open": "前往体验",
+
+  "altUi.close": "关闭",
+
   "table.search": "搜索…",
   "table.columns": "列",
   "table.noresults": "无结果。",

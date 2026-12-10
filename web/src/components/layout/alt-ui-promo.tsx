@@ -1,63 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ArrowUpRight, Sparkles, X } from "lucide-react";
-import { useI18n, type Lang } from "@/i18n";
+import { useT } from "@/i18n";
 import { withBase } from "@/lib/base-path";
 import { getSite } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const SEEN_KEY = "hm_alt_ui_seen";
-
-interface PromoCopy {
-  buttonLabel: string;
-  title: string;
-  body: string;
-  cta: string;
-  footerLabel: string;
-  dismiss: string;
-}
-
-const COPY_EN: PromoCopy = {
-  buttonLabel: "New UI",
-  title: "Try the new UI",
-  body: "An experimental frontend written by agy (Antigravity), sharing the same live data. You can switch back anytime.",
-  cta: "Open",
-  footerLabel: "New UI",
-  dismiss: "Close",
-};
-
-const COPY_ZH: PromoCopy = {
-  buttonLabel: "新版界面",
-  title: "新版前端体验",
-  body: "由 agy（Antigravity）重新设计的实验版界面，共用同一套实时数据，随时可切回经典版。",
-  cta: "前往体验",
-  footerLabel: "新版界面",
-  dismiss: "关闭",
-};
-
-const COPY_ZH_HANT: PromoCopy = {
-  buttonLabel: "新版介面",
-  title: "新版前端體驗",
-  body: "由 agy（Antigravity）重新設計的實驗版介面，共用同一套即時數據，隨時可切回經典版。",
-  cta: "前往體驗",
-  footerLabel: "新版介面",
-  dismiss: "關閉",
-};
-
-const COPY_JA: PromoCopy = {
-  buttonLabel: "新版UI",
-  title: "新しいフロントエンド",
-  body: "agy（Antigravity）が設計した実験版 UI です。同じリアルタイムデータを共有しており、いつでもクラシック版に戻せます。",
-  cta: "試してみる",
-  footerLabel: "新版UI",
-  dismiss: "閉じる",
-};
-
-function promoCopy(lang: Lang): PromoCopy {
-  if (lang === "zh") return COPY_ZH;
-  if (lang === "zh-Hant") return COPY_ZH_HANT;
-  if (lang === "ja") return COPY_JA;
-  return COPY_EN;
-}
 
 function resolveAltHref(): string | null {
   const altPath = getSite().alt_ui?.path;
@@ -82,7 +30,7 @@ function markSeen() {
 }
 
 export function AltUiSwitcher() {
-  const { lang } = useI18n();
+  const t = useT();
   const [open, setOpen] = useState(() => !hasSeen());
   const rootRef = useRef<HTMLDivElement>(null);
   const href = resolveAltHref();
@@ -112,7 +60,6 @@ export function AltUiSwitcher() {
 
   if (!href) return null;
 
-  const copy = promoCopy(lang);
   const toggle = () => {
     if (open) close();
     else setOpen(true);
@@ -126,40 +73,40 @@ export function AltUiSwitcher() {
         onClick={toggle}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={copy.buttonLabel}
-        title={copy.title}
+        aria-label={t("altUi.button")}
+        title={t("altUi.title")}
         className={cn(
           "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground",
           open && "bg-accent/60 text-foreground",
         )}
       >
         <Sparkles className="h-3.5 w-3.5 shrink-0" />
-        <span>{copy.buttonLabel}</span>
+        <span>{t("altUi.button")}</span>
       </button>
 
       {open && (
         <div
           role="dialog"
-          aria-label={copy.title}
+          aria-label={t("altUi.title")}
           className="absolute end-0 top-full z-50 mt-2 w-72 animate-fade-in rounded-lg border border-border bg-popover p-3.5 text-popover-foreground shadow-md"
         >
           <div className="flex items-center justify-between gap-2">
             <div className="flex min-w-0 items-center gap-1.5">
               <Sparkles className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-              <span className="truncate text-sm font-medium text-foreground">{copy.title}</span>
+              <span className="truncate text-sm font-medium text-foreground">{t("altUi.title")}</span>
             </div>
             <button
               type="button"
               onClick={close}
-              aria-label={copy.dismiss}
-              title={copy.dismiss}
+              aria-label={t("altUi.close")}
+              title={t("altUi.close")}
               className="-me-1 shrink-0 rounded-md p-1 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{copy.body}</p>
+          <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{t("altUi.body")}</p>
 
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2.5">
             <code className="truncate font-mono text-xs text-muted-foreground">{href}</code>
@@ -168,7 +115,7 @@ export function AltUiSwitcher() {
               onClick={markSeen}
               className="inline-flex shrink-0 items-center gap-1 rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
             >
-              {copy.cta}
+              {t("altUi.open")}
               <ArrowUpRight className="h-3.5 w-3.5" />
             </a>
           </div>
@@ -179,12 +126,11 @@ export function AltUiSwitcher() {
 }
 
 export function AltUiMenuLink() {
-  const { lang } = useI18n();
+  const t = useT();
   const href = resolveAltHref();
 
   if (!href) return null;
 
-  const copy = promoCopy(lang);
   return (
     <div className="mt-6 border-t border-border pt-4">
       <a
@@ -194,7 +140,7 @@ export function AltUiMenuLink() {
       >
         <span className="inline-flex items-center gap-2">
           <Sparkles className="h-3.5 w-3.5 shrink-0" />
-          <span>{copy.buttonLabel}</span>
+          <span>{t("altUi.button")}</span>
         </span>
         <ArrowUpRight className="h-3.5 w-3.5 shrink-0" />
       </a>
@@ -203,12 +149,11 @@ export function AltUiMenuLink() {
 }
 
 export function AltUiFooterLink() {
-  const { lang } = useI18n();
+  const t = useT();
   const href = resolveAltHref();
 
   if (!href) return null;
 
-  const copy = promoCopy(lang);
   return (
     <a
       href={href}
@@ -216,7 +161,7 @@ export function AltUiFooterLink() {
       className="inline-flex items-center gap-1 text-foreground/70 hover:underline"
     >
       <Sparkles className="h-3 w-3 shrink-0" />
-      <span>{copy.footerLabel}</span>
+      <span>{t("altUi.button")}</span>
       <ArrowUpRight className="h-3 w-3 shrink-0" />
     </a>
   );

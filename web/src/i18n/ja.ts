@@ -596,6 +596,16 @@ export const ja: Record<TranslationKey, string> = {
 
   "footer.disclaimer": "コミュニティダッシュボード · {org} 公式サービスではありません。",
 
+  "altUi.button": "新版UI",
+
+  "altUi.title": "新しいフロントエンド",
+
+  "altUi.body": "agy（Antigravity）が設計した実験版 UI です。同じリアルタイムデータを共有しており、いつでもクラシック版に戻せます。",
+
+  "altUi.open": "試してみる",
+
+  "altUi.close": "閉じる",
+
   "table.search": "検索…",
   "table.columns": "列",
   "table.noresults": "該当なし。",

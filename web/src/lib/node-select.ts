@@ -12,7 +12,7 @@
  *     _can_job_run_on_node): its free cores, cut by --ntasks-per-node, by
  *     memory (--mem-per-cpu: cores x MB must fit; --mem: per node, pass/fail),
  *     rounded down to whole tasks (--cpus-per-task). A GPU job needs its GPUs
- *     there; Slurm then favours nodes with more free GPUs (sched_weight).
+ *     there.
  *  2. The top switch: the highest-level switch that holds enough nodes and
  *     CPUs. Only its nodes are used.
  *  3. Leaf switches one at a time: one that fits the whole job, the tightest
@@ -248,13 +248,15 @@ function evalTopo(nodes: FreeNode[], req: NodeRequest, table: Switch[], cpusOf: 
   }
   if (req.required.length && done()) return taken;
 
-  // usable nodes, grouped by weight: all equal for CPUs; a GPU job prefers
-  // nodes with more free GPUs (job_test.c: sched_weight | 0xff - near_gpu_cnt),
-  // counted only up to the GPUs it asks per node (gres_select_filter.c caps
-  // near_gres_cnt at max_node_gres = gres_per_node): spare GPUs it will not
-  // use do not pull it to a node
+  // usable nodes. Slurm groups them by sched_weight (job_test.c: node Weight
+  // << 16 | 0xff - near_gpu_cnt) and takes every lighter group whole first.
+  // Here all weigh the same, so there is one group and none is taken whole:
+  // every node has Weight=1 (scontrol show node, 201 nodes, 2026-12-11), and
+  // near_gres_cnt is capped at the GPUs asked per node (gres_select_filter.c
+  // max_node_gres), which every usable node has. Slurm can count fewer when
+  // free GPUs sit on a socket with no free core; the snapshot has no socket
+  // layout, so that is not modelled.
   const usable = order.filter((n) => !used.has(n) && (cpusOf.get(n) ?? 0) > 0);
-  const weight = (n: string) => (req.gpusPerNode > 0 ? 0xff - Math.min(byName.get(n)!.gpus, req.gpusPerNode) : 0);
 
   // step 2: the top switch — highest level with enough nodes and CPUs
   const inSwitch = (s: Switch) => usable.filter((n) => s.nodes.has(n));
@@ -267,28 +269,10 @@ function evalTopo(nodes: FreeNode[], req: NodeRequest, table: Switch[], cpusOf: 
   if (top === -1) return null;
   const under = new Set(inSwitch(switches[top]));
 
-  // weight groups, lightest first, until they hold the request; every group
-  // before the last is taken whole (Slurm's req2 nodes)
-  const groups = [...new Set(usable.filter((n) => under.has(n)).map(weight))].sort((a, b) => a - b);
-  const best: string[] = [];
-  let bestCpus = 0;
-  let whole: string[] = [];
-  for (const w of groups) {
-    whole = [...best];
-    for (const n of usable) {
-      if (!under.has(n) || weight(n) !== w) continue;
-      best.push(n);
-      bestCpus += cpusOf.get(n) ?? 0;
-    }
-    if (best.length >= remNodes && bestCpus >= remCpus) break;
-  }
+  const best = usable.filter((n) => under.has(n));
+  const bestCpus = best.reduce((sum, n) => sum + (cpusOf.get(n) ?? 0), 0);
   if (bestCpus < remCpus || !enoughNodes(best.length, remNodes)) return null;
   const bestSet = new Set(best);
-  for (const n of order) {
-    if (!whole.includes(n) || maxNodes <= 0) continue;
-    take(n);
-  }
-  if (whole.length && done()) return taken;
 
   // step 3/4: leaf switches, then their nodes in node order
   const leaves = switches.map((s, i) => ({ s, i })).filter(({ s }) => s.level === 0);
