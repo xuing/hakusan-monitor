@@ -1,0 +1,126 @@
+/* The agy frontend's theme (src/v2): loaded after ../index.css by src/v2/main.tsx,
+   so these @layer base variables override the classic theme in this build only. */
+@layer base {
+  /* Swiss Scientific Telemetry — light theme */
+  :root {
+    color-scheme: light;
+    --font-sans: "Plus Jakarta Sans", Inter, system-ui, -apple-system, "Segoe UI", sans-serif;
+    --background: 40 18% 97%;
+    --foreground: 222 47% 11%;
+    --card: 0 0% 100%;
+    --card-foreground: 222 47% 11%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222 47% 11%;
+    --primary: 221 83% 53%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 220 18% 94%;
+    --secondary-foreground: 222 47% 11%;
+    --muted: 220 16% 94%;
+    --muted-foreground: 218 14% 42%;
+    --accent: 220 22% 92%;
+    --accent-foreground: 222 47% 11%;
+    --destructive: 358 68% 50%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 220 14% 89%;
+    --input: 220 14% 86%;
+    --ring: 221 83% 53%;
+    --radius: 0.75rem;
+    --status-ok-fg: #157a4f;
+    --status-warn-fg: #a15c00;
+    --status-bad-fg: var(--red-11);
+    --status-info-fg: #1d4ed8;
+    --v2-busy-fill: var(--indigo-8);
+    --v2-busy-soft: var(--indigo-3);
+    --v2-busy-border: var(--indigo-6);
+    --v2-busy-fg: var(--indigo-11);
+    --v2-ready-fill: var(--green-9);
+    --v2-ready-soft: var(--green-3);
+    --v2-amber-fill: var(--amber-9);
+    --v2-amber-soft: var(--amber-3);
+    --v2-fault-fill: var(--red-9);
+    --v2-surface-subtle: hsl(220 20% 97%);
+    --v2-terminal-bg: #0b1020;
+    --v2-card-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  }
+
+  /* CJK: Latin from the system UI face, Han/kana from each OS's UI font for
+     that language — macOS, Windows ("… UI" cuts are hinted for small sizes;
+     plain Yu Gothic renders thin and blurry there), then Linux/Noto. html lang
+     is zh-CN / ja so the browser also picks the right Han glyph forms. */
+  html:lang(zh) {
+    --font-sans: "Plus Jakarta Sans", Inter, system-ui, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei UI", "Microsoft YaHei",
+      "Noto Sans CJK SC", "Source Han Sans SC", "Noto Sans SC", sans-serif;
+  }
+
+  html:lang(ja) {
+    --font-sans: "Plus Jakarta Sans", Inter, system-ui, "Hiragino Sans", "Hiragino Kaku Gothic ProN", "Yu Gothic UI",
+      "Meiryo UI", "Meiryo", "Noto Sans CJK JP", "Source Han Sans JP", "Noto Sans JP", sans-serif;
+  }
+
+  /* after :lang(zh), which zh-TW also matches */
+  html:lang(zh-TW) {
+    --font-sans: "Plus Jakarta Sans", Inter, system-ui, "PingFang TC", "Microsoft JhengHei UI", "Microsoft JhengHei",
+      "Noto Sans CJK TC", "Source Han Sans TC", "Noto Sans TC", sans-serif;
+  }
+
+  html:lang(ko) {
+    --font-sans: "Plus Jakarta Sans", Inter, system-ui, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans CJK KR",
+      "Source Han Sans KR", "Noto Sans KR", sans-serif;
+  }
+
+  /* Arabic, Urdu: the page runs right to left; commands and paths stay
+     left to right inside it */
+  [dir="rtl"] :is(code, pre, kbd, samp) {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+
+  /* Swiss Scientific Telemetry — dark theme */
+  .dark {
+    color-scheme: dark;
+    --background: 224 28% 7%;
+    --foreground: 210 40% 96%;
+    --card: 224 22% 11%;
+    --card-foreground: 210 40% 96%;
+    --popover: 224 24% 10%;
+    --popover-foreground: 210 40% 96%;
+    --primary: 217 91% 62%;
+    --primary-foreground: 224 28% 8%;
+    --secondary: 224 20% 16%;
+    --secondary-foreground: 210 40% 96%;
+    --muted: 224 20% 15%;
+    --muted-foreground: 216 14% 64%;
+    --accent: 224 22% 18%;
+    --accent-foreground: 210 40% 96%;
+    --destructive: 358 65% 52%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 222 18% 20%;
+    --input: 222 18% 22%;
+    --ring: 217 91% 62%;
+    --status-ok-fg: var(--green-11);
+    --status-warn-fg: var(--amber-11);
+    --status-bad-fg: var(--red-11);
+    --status-info-fg: var(--blue-11);
+    --v2-busy-fill: var(--indigo-9);
+    --v2-busy-soft: var(--indigo-3);
+    --v2-busy-border: var(--indigo-6);
+    --v2-busy-fg: var(--indigo-11);
+    --v2-ready-fill: var(--green-9);
+    --v2-ready-soft: var(--green-3);
+    --v2-amber-fill: var(--amber-9);
+    --v2-amber-soft: var(--amber-3);
+    --v2-fault-fill: var(--red-9);
+    --v2-surface-subtle: hsl(224 24% 9%);
+    --v2-terminal-bg: #080c18;
+    --v2-card-shadow: 0 1px 0 rgba(255, 255, 255, 0.04) inset;
+  }
+}
+
+/* JetBrains Mono (loaded in agy.html) ahead of the system monospace; the
+   classic build lists ui-monospace first (tailwind.config.js) */
+@layer utilities {
+  .font-mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+}

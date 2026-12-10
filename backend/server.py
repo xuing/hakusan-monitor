@@ -162,7 +162,7 @@ CFG = {
     "login_show_args": env("HM_LOGIN_SHOW_ARGS", "0") in ("1", "true", "yes"),
     "login_timeout": float(env("HM_LOGIN_TIMEOUT", "25")),
     # optional secondary UI build served alongside main UI (e.g. /agy/)
-    "alt_ui_dir": _resolve_dir(env("HM_ALT_UI_DIR", "")),
+    "alt_ui_dir": _resolve_dir(env("HM_ALT_UI_DIR", "web/dist-agy")),
     "alt_ui_path": _normalize_alt_path(env("HM_ALT_UI_PATH", "/agy")),
 }
 

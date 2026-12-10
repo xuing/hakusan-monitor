@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <script>
+      // Mount prefix ("/hakusan" behind the proxy, "" at the root): everything
+      // before the first app route segment. <base> makes the relative asset
+      // URLs below resolve under it from any page; src/lib/base-path.ts reads
+      // it back. Keep the route list in sync with src/lib/nav.ts (tested).
+      (function () {
+        var routes = ["partitions", "analytics", "login-nodes", "nodes", "jobs", "start", "slurm", "containers", "project", "explore", "trends", "login", "handbook"];
+        var segs = location.pathname.split("/").filter(Boolean);
+        var i = segs.findIndex(function (s) { return routes.indexOf(s) >= 0; });
+        var base = (i >= 0 ? segs.slice(0, i) : segs).join("/");
+        var el = document.createElement("base");
+        el.href = "/" + (base ? base + "/" : "");
+        document.head.appendChild(el);
+      })();
+    </script>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Live load & queue workbench for the JAIST Hakusan HPC cluster." />
+    <title>Hakusan Telemetry</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" />
+    <script>
+      // Apply saved theme before paint; otherwise follow the browser preference.
+      try {
+        const saved = localStorage.getItem("hm_theme");
+        const dark = saved === "dark" || (!saved && window.matchMedia("(prefers-color-scheme: dark)").matches);
+        document.documentElement.classList.toggle("dark", dark);
+      } catch (e) {}
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/v2/main.tsx"></script>
+  </body>
+</html>

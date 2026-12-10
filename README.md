@@ -209,6 +209,8 @@ Set these in the environment or in `.env`.
 | `HM_TRUST_PROXY` | `0` | `1` trusts `X-Forwarded-For` (only behind your own proxy) |
 | `HM_ACCESS_LOG` | `0` | `1` logs every HTTP request |
 | `HM_FRONTEND` | `web/dist` | built web app to serve |
+| `HM_ALT_UI_DIR` | `web/dist-agy` | second web app (the agy frontend, `web/src/v2`), served at `HM_ALT_UI_PATH`; empty turns it off |
+| `HM_ALT_UI_PATH` | `/agy` | where the second web app is mounted; not a page name of either app (`/jobs`, `/trends`, …), or it takes over that page |
 
 ## API
 

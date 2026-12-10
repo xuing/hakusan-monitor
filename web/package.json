@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "tsc -b && vite build",
+    "build": "tsc -b && vite build && vite build -c vite.agy.config.ts",
     "lint": "oxlint",
     "test": "vitest run",
     "verify": "vitest run --config vitest.verify.config.ts",

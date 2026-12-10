@@ -7,6 +7,7 @@ __pycache__
 *.pyc
 web/node_modules
 web/dist
+web/dist-agy
 docs
 .playwright-mcp
 *.log

@@ -17,6 +17,7 @@ WORKDIR /app
 COPY backend/ backend/
 COPY sites/ sites/
 COPY --from=web /web/dist web/dist
+COPY --from=web /web/dist-agy web/dist-agy
 
 EXPOSE 8787
 ENV HM_SOURCE=ssh \
