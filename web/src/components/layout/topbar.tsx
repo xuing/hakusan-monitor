@@ -6,6 +6,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { useLive } from "@/hooks/live-context";
 import { LANG_META, useI18n, useT } from "@/i18n";
 import { FILTERED_PATHS, NAV } from "@/lib/nav";
+import { AltUiMenuLink, AltUiSwitcher } from "./alt-ui-promo";
 import { LangSwitcher } from "./lang-switcher";
 import { LiveIndicator } from "./live-indicator";
 import { ResourceFilterChips } from "./resource-filter";
@@ -56,6 +57,7 @@ export function Topbar() {
               <div className="mt-6">
                 <SidebarNav onNavigate={() => setMenuOpen(false)} />
               </div>
+              <AltUiMenuLink />
             </div>
           </SheetContent>
         </Sheet>
@@ -64,13 +66,14 @@ export function Topbar() {
           <h1 className="truncate text-base font-semibold">{pageTitle}</h1>
         </div>
 
-        <div className="ms-auto flex items-center gap-3">
+        <div className="ms-auto flex items-center gap-2.5 sm:gap-3">
           {snap && (
             <Badge variant="outline" className="hidden font-mono text-xs font-normal text-muted-foreground md:inline-flex">
               {snap.cluster} · slurm {snap.slurm_version}
             </Badge>
           )}
           <LiveIndicator />
+          <AltUiSwitcher />
           <ThemeToggle />
           <LangSwitcher />
         </div>

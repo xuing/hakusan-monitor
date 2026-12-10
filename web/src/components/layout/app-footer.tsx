@@ -1,5 +1,6 @@
 import { useT } from "@/i18n";
 import { getSite } from "@/lib/site";
+import { AltUiFooterLink } from "./alt-ui-promo";
 
 const GITHUB_URL = "https://github.com/xuing/hakusan-monitor";
 
@@ -10,7 +11,8 @@ export function AppFooter() {
   return (
     <footer className="mx-auto flex w-full max-w-[1920px] flex-wrap items-center justify-between gap-3 border-t border-border px-4 py-4 text-xs text-muted-foreground">
       <span>{site.org ? t("footer.disclaimer") : ""}</span>
-      <span className="flex items-center gap-3">
+      <span className="flex flex-wrap items-center gap-3">
+        <AltUiFooterLink />
         <a className="text-foreground/70 hover:underline" href={GITHUB_URL} target="_blank" rel="noreferrer">
           GitHub
         </a>

@@ -66,6 +66,23 @@ def public_location(public_url, path, query=""):
     return url + ("?" + quote(query, safe="/%-._~!$&'()*+,;=:@?") if query else "")
 
 
+def _normalize_alt_path(raw: str) -> str:
+    """Normalize an alternate UI mount prefix ('/agy'), or '' when disabled/unsafe."""
+    cleaned = raw.strip().strip("/")
+    if not cleaned:
+        return ""
+    segs = cleaned.split("/")
+    if any(seg in ("", ".", "..") for seg in segs) or segs[0] == "api":
+        return ""
+    return "/" + "/".join(segs)
+
+
+def _resolve_dir(raw: str) -> str:
+    """Resolve an optional asset directory relative to ROOT."""
+    path = raw.strip()
+    return "" if not path else (path if os.path.isabs(path) else os.path.join(ROOT, path))
+
+
 def clamp(value, low, high):
     return max(low, min(high, value))
 
@@ -136,6 +153,9 @@ CFG = {
     "login_top_n": int(env("HM_LOGIN_TOP_N", "12")),
     "login_show_args": env("HM_LOGIN_SHOW_ARGS", "0") in ("1", "true", "yes"),
     "login_timeout": float(env("HM_LOGIN_TIMEOUT", "25")),
+    # optional secondary UI build served alongside main UI (e.g. /agy/)
+    "alt_ui_dir": _resolve_dir(env("HM_ALT_UI_DIR", "")),
+    "alt_ui_path": _normalize_alt_path(env("HM_ALT_UI_PATH", "/agy")),
 }
 
 # a relative HM_SITE (sites/hakusan.json) is read from the repository root
@@ -487,6 +507,26 @@ class Handler(BaseHTTPRequestHandler):
     timeout = 60
     engine: "Engine"  # injected in main() before serving
     static_assets = {}  # injected in main() before serving
+    alt_assets = {}  # optional secondary UI build, injected in main()
+
+    def _has_alt_ui(self):
+        return bool(CFG["alt_ui_path"] and "/index.html" in self.alt_assets)
+
+    def _strip_alt_api(self, path):
+        prefix = CFG["alt_ui_path"]
+        if self._has_alt_ui() and path.startswith(prefix + "/api/"):
+            return path[len(prefix):]
+        return None
+
+    def _redirect_alt_slash(self, prefix):
+        query = urlparse(self.path).query
+        loc = prefix.rsplit("/", 1)[-1] + "/"
+        if query:
+            loc += "?" + quote(query, safe="/%-._~!$&'()*+,;=:@?")
+        self.send_response(302)
+        self.send_header("Location", loc)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
 
     def log_message(self, format, *args):  # noqa: A002 — silence access log
         if CFG["access_log"]:
@@ -516,13 +556,20 @@ class Handler(BaseHTTPRequestHandler):
     # ---- routing ----
     def do_GET(self):
         path = urlparse(self.path).path
+        api_path = self._strip_alt_api(path) or path
         try:
-            if path == "/api/stream":
+            if api_path == "/api/stream":
                 return self._stream()
-            if path.startswith("/api/"):
-                return self._api(path)
+            if api_path.startswith("/api/"):
+                return self._api(api_path)
             if self._should_redirect_public():
                 return self._redirect_public(path)
+            if self._has_alt_ui():
+                prefix = CFG["alt_ui_path"]
+                if path == prefix:
+                    return self._redirect_alt_slash(prefix)
+                if path.startswith(prefix + "/"):
+                    return self._static(path[len(prefix):], assets=self.alt_assets)
             return self._static(path)
         except (BrokenPipeError, ConnectionResetError):
             pass
@@ -538,12 +585,13 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlparse(self.path).path
+        api_path = self._strip_alt_api(path) or path
         try:
             # no body is expected; drain one if sent so keep-alive stays in sync
             length = min(int(self.headers.get("Content-Length") or 0), 4096)
             if length > 0:
                 self.rfile.read(length)
-            if path != "/api/refresh":
+            if api_path != "/api/refresh":
                 return self._json(404, {"error": "unknown endpoint"})
             result = self.engine.request_refresh()
             # 202: a sample is on its way and arrives over the stream;
@@ -553,7 +601,9 @@ class Handler(BaseHTTPRequestHandler):
             pass
 
     def do_HEAD(self):
-        if urlparse(self.path).path == "/api/stream":
+        path = urlparse(self.path).path
+        api_path = self._strip_alt_api(path) or path
+        if api_path == "/api/stream":
             self.send_response(405)
             self.send_header("Allow", "GET")
             self.send_header("Content-Length", "0")
@@ -591,6 +641,8 @@ class Handler(BaseHTTPRequestHandler):
             out["time_zone"] = getattr(CLUSTER_TZ, "key", "")
             # the Containers page only where `singularity` answered on the cluster
             out["pages"]["containers"] = bool(eng.src.singularity) or CFG["source"] == "mock"
+            if self._has_alt_ui():
+                out["alt_ui"] = {"path": CFG["alt_ui_path"].lstrip("/") + "/"}
             return self._json(200, out)
         if path == "/api/meta":
             return self._json(200, eng.meta())
@@ -663,16 +715,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def _static(self, path):
+    def _static(self, path, assets=None):
+        table = self.static_assets if assets is None else assets
         requested = "/index.html" if path in ("/", "") else path
-        asset = self.static_assets.get(requested)
+        asset = table.get(requested)
         if asset is None:
             # SPA fallback is only for extensionless browser navigations. Missing
             # assets and robots.txt must be honest 404s, never index.html with 200.
             accepts_html = "text/html" in self.headers.get("Accept", "").lower()
             extensionless = not os.path.splitext(requested)[1]
             if accepts_html and extensionless:
-                asset = self.static_assets.get("/index.html")
+                asset = table.get("/index.html")
             if asset is None:
                 return self._json(404, {"error": "not found"})
         data, ext, filename = asset
@@ -702,6 +755,7 @@ def main():
     eng = Engine(CFG)
     Handler.engine = eng
     Handler.static_assets = load_static_assets(FRONTEND)
+    Handler.alt_assets = load_static_assets(CFG["alt_ui_dir"]) if CFG["alt_ui_dir"] else {}
     CFG["build"] = build_id(Handler.static_assets)
     # Sample in the background so the port binds immediately; early requests get
     # an explicit warming-up response and never perform collection themselves.
@@ -721,6 +775,8 @@ def main():
                   "See .env.example.", flush=True)
     if "/index.html" not in Handler.static_assets:
         print(f"  note: no web build at {FRONTEND} — run `cd web && npm install && npm run build`", flush=True)
+    if CFG["alt_ui_path"] and "/index.html" in Handler.alt_assets:
+        print(f"  alt UI: {CFG['alt_ui_path']}/ -> {CFG['alt_ui_dir']}", flush=True)
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:

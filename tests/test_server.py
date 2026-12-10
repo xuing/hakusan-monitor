@@ -1,4 +1,5 @@
 import http.client
+import json
 import os
 import socket
 import sqlite3
@@ -8,22 +9,36 @@ import time
 import unittest
 from unittest.mock import patch
 
-from backend.server import Engine, Handler, ThreadingHTTPServer, build_id, load_static_assets
+from backend.server import (
+    CFG, Engine, Handler, ThreadingHTTPServer, _normalize_alt_path, build_id, load_static_assets,
+)
 
 
 class _FakeEngine:
+    src = type("Src", (), {"policy_snapshot": None, "singularity": None})()
+
     def subscribe(self):
         raise AssertionError("HEAD must not subscribe")
 
+    def request_refresh(self):
+        return {"accepted": True, "retry_after": 0}
+
 
 class ServerBehaviorTests(unittest.TestCase):
-    def request(self, method, path, *, frontend=None, static_assets=None, headers=None):
+    def request(self, method, path, *, frontend=None, static_assets=None,
+                alt_frontend=None, alt_assets=None, alt_path=None, engine=None, headers=None):
         missing = object()
         old_engine = getattr(Handler, "engine", missing)
         old_static_assets = Handler.static_assets
-        Handler.engine = _FakeEngine()
+        old_alt_assets = Handler.alt_assets
+        old_alt_path = CFG["alt_ui_path"]
+        Handler.engine = _FakeEngine() if engine is None else engine
         Handler.static_assets = (static_assets if static_assets is not None
                                  else load_static_assets(frontend) if frontend else {})
+        Handler.alt_assets = (alt_assets if alt_assets is not None
+                              else load_static_assets(alt_frontend) if alt_frontend else {})
+        if alt_path is not None:
+            CFG["alt_ui_path"] = _normalize_alt_path(alt_path)
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True)
         thread.start()
@@ -44,6 +59,8 @@ class ServerBehaviorTests(unittest.TestCase):
             else:
                 Handler.engine = old_engine
             Handler.static_assets = old_static_assets
+            Handler.alt_assets = old_alt_assets
+            CFG["alt_ui_path"] = old_alt_path
 
     def test_head_stream_is_rejected_without_subscribing(self):
         status, _, body = self.request("HEAD", "/api/stream")
@@ -94,6 +111,102 @@ class ServerBehaviorTests(unittest.TestCase):
                             "GET", path, static_assets=static_assets, headers={"Accept": "*/*"})
                         self.assertEqual(status, 404)
                         self.assertNotIn(b"not-for-http", body)
+
+    def test_alt_ui_mount_serves_static_spa_redirects_and_apis(self):
+        with tempfile.TemporaryDirectory() as main_dir, tempfile.TemporaryDirectory() as alt_dir:
+            with open(os.path.join(main_dir, "index.html"), "w") as f:
+                f.write("main-spa")
+            with open(os.path.join(alt_dir, "index.html"), "w") as f:
+                f.write("agy-spa")
+            assets = os.path.join(alt_dir, "assets")
+            os.mkdir(assets)
+            with open(os.path.join(assets, "app-abcdefgh.js"), "w") as f:
+                f.write("console.log('agy')")
+
+            # Redirect without trailing slash preserves relative base behind a proxy
+            status, headers, _ = self.request(
+                "GET", "/agy?lang=zh", frontend=main_dir, alt_frontend=alt_dir, alt_path="/agy")
+            self.assertEqual(status, 302)
+            self.assertEqual(dict(headers)["Location"], "agy/?lang=zh")
+
+            # Index, hashed assets, and extensionless SPA fallback come from alt_assets
+            status, _, body = self.request(
+                "GET", "/agy/", frontend=main_dir, alt_frontend=alt_dir, alt_path="/agy",
+                headers={"Accept": "text/html"})
+            self.assertEqual(status, 200)
+            self.assertEqual(body, b"agy-spa")
+
+            status, headers, body = self.request(
+                "GET", "/agy/assets/app-abcdefgh.js", frontend=main_dir, alt_frontend=alt_dir,
+                alt_path="/agy", headers={"Accept": "*/*"})
+            self.assertEqual(status, 200)
+            self.assertEqual(body, b"console.log('agy')")
+            self.assertEqual(dict(headers)["Cache-Control"], "public, max-age=31536000, immutable")
+
+            status, _, body = self.request(
+                "GET", "/agy/explore", frontend=main_dir, alt_frontend=alt_dir, alt_path="/agy",
+                headers={"Accept": "text/html"})
+            self.assertEqual(status, 200)
+            self.assertEqual(body, b"agy-spa")
+
+            for missing in ("/agy/assets/missing.js", "/agy/robots.txt"):
+                status, _, _ = self.request(
+                    "GET", missing, frontend=main_dir, alt_frontend=alt_dir, alt_path="/agy",
+                    headers={"Accept": "text/plain"})
+                self.assertEqual(status, 404)
+
+            # /agy/api/* maps cleanly onto backend API handlers
+            status, _, body = self.request(
+                "HEAD", "/agy/api/stream", frontend=main_dir, alt_frontend=alt_dir, alt_path="/agy")
+            self.assertEqual(status, 405)
+            self.assertEqual(body, b"")
+
+            status, _, body = self.request(
+                "POST", "/agy/api/refresh", frontend=main_dir, alt_frontend=alt_dir, alt_path="/agy")
+            self.assertEqual(status, 202)
+            self.assertEqual(json.loads(body), {"accepted": True, "retry_after": 0})
+
+            status, _, body = self.request(
+                "GET", "/agy/api/site", frontend=main_dir, alt_frontend=alt_dir, alt_path="/agy")
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)["alt_ui"], {"path": "agy/"})
+
+            # /api/site omits alt_ui when alt UI is not loaded
+            status, _, body = self.request("GET", "/api/site", frontend=main_dir, alt_path="/agy")
+            self.assertEqual(status, 200)
+            self.assertNotIn("alt_ui", json.loads(body))
+
+    def test_alt_ui_requests_cannot_escape_the_startup_allowlist(self):
+        with tempfile.TemporaryDirectory() as parent:
+            alt_dir = os.path.join(parent, "alt")
+            os.mkdir(alt_dir)
+            with open(os.path.join(alt_dir, "index.html"), "w") as f:
+                f.write("agy-spa")
+            secret = os.path.join(parent, "secret.txt")
+            with open(secret, "w") as f:
+                f.write("not-for-http")
+            os.symlink(secret, os.path.join(alt_dir, "leak.txt"))
+            alt_assets = load_static_assets(alt_dir)
+
+            attempts = ("/agy/../secret.txt", "/agy/%2e%2e/secret.txt", "/agy/leak.txt")
+            with patch("builtins.open", side_effect=AssertionError("request accessed the filesystem")), \
+                    patch("backend.server.os.path.isfile",
+                          side_effect=AssertionError("request accessed the filesystem")):
+                for path in attempts:
+                    with self.subTest(path=path):
+                        status, _, body = self.request(
+                            "GET", path, alt_assets=alt_assets, alt_path="/agy",
+                            headers={"Accept": "*/*"})
+                        self.assertEqual(status, 404)
+                        self.assertNotIn(b"not-for-http", body)
+
+    def test_normalize_alt_path_rejects_unsafe_prefixes(self):
+        self.assertEqual(_normalize_alt_path("/agy/"), "/agy")
+        self.assertEqual(_normalize_alt_path("agy"), "/agy")
+        self.assertEqual(_normalize_alt_path(""), "")
+        self.assertEqual(_normalize_alt_path("/api/foo"), "")
+        self.assertEqual(_normalize_alt_path("/../etc"), "")
+        self.assertEqual(_normalize_alt_path("/agy/../x"), "")
 
     def test_login_snapshot_never_fetches_in_request_thread(self):
         engine = object.__new__(Engine)

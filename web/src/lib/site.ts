@@ -26,6 +26,8 @@ export interface SiteInfo {
   pages: { slurm_guide: boolean; containers?: boolean; getting_started?: boolean };
   access?: SiteAccess;
   partition_order: string[];
+  /** optional secondary frontend mounted at a subpath (e.g. `{ path: "agy/" }`) */
+  alt_ui?: { path: string };
   /** partition of the Containers page's interactive example ("" = Slurm's default) */
   container_shell_partition?: string;
   /** IANA zone Slurm prints its times in (HM_CLUSTER_TZ); "" = unknown */
