@@ -33,6 +33,9 @@ jobs:
       - name: Frontend tests
         working-directory: web
         run: npm test
+      - name: Start-verdict mutants
+        working-directory: web
+        run: npm run verify:mutants
       - name: Frontend build
         working-directory: web
         run: npm run build

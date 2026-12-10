@@ -1,41 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cellParts, gridDims, packRects } from "@/lib/gpu-grid";
 import { squarify } from "@/lib/treemap";
+import type { NodePart, OccupancyTile } from "@/lib/occupancy-tiles";
 import { cn } from "@/lib/utils";
 
-export interface OccupancyTile {
-  key: string;
-  /** GPUs or cores: the tile's area */
-  value: number;
-  kind: "user" | "free" | "reserved" | "off";
-  /** the user name; free / off tiles have none */
-  label?: string;
-  /** "7 GPU", "6,913 核" */
-  amount: string;
-  /** a second line when there is room ("5 节点") */
-  sub?: string;
-  /** the user still has jobs waiting here */
-  queued?: boolean;
-  /** shown on hover / tap */
-  details: string[];
-  /** units per node, where the tile spans nodes: on a grid one node's
-   *  cells are drawn as one piece, a faint line only between nodes */
-  parts?: NodePart[];
-  /** "排队 3 个作业": the user still has jobs waiting (with queued) */
-  queuedText?: string;
-  /** the tiles a merged "others" tile stands for */
-  members?: OccupancyTile[];
-}
-
-/** One node's share of a tile. */
-export interface NodePart {
-  n: number;
-  /** jobs holding several GPUs on this node, in order: their GPUs come
-   *  first along the piece, hatched, one stripe direction per job */
-  multi?: { id: number | string; n: number }[];
-  /** hover lines for a cell of this node: the node, then its jobs */
-  lines?: string[];
-}
+export type { NodePart, OccupancyTile } from "@/lib/occupancy-tiles";
 
 type Tip = { tile: OccupancyTile; lines?: string[]; x: number; y: number };
 

@@ -1,8 +1,8 @@
 /**
  * Start-verdict verification: generated-input checks of the real code that
- * tells a user whether their job starts now. See
- * .claude/skills/verify-start-verdict/SKILL.md for what each property
- * promises, what it covers, and how to read a failure.
+ * tells a user whether their job starts now. Each property says above it what
+ * breaks for users when it fails; scripts/verify-mutants.mjs proves each one
+ * can fail. .claude/skills/verify-start-verdict/SKILL.md: how to read a failure.
  *
  *   cd web && npm run verify                      # all properties
  *   VERIFY_RUNS=3000 npm run verify               # deeper
@@ -40,7 +40,7 @@ const fail = (msg: string, sc?: Scenario, parts: string[] = []): never => {
 };
 
 /** The property as a plain check: any failing case is a finding, with
- *  nothing excused (the findings so far, all fixed: SKILL.md "Findings"). */
+ *  nothing excused. */
 const holds = (check: (sc: Scenario) => void) => (sc: Scenario) => { check(sc); };
 
 // gpuStartCount() judges against Date.now(): pin the clock to the snapshot.
@@ -379,13 +379,16 @@ function checkOwnNodes(sc: Scenario) {
 }
 
 describe("start verdict", () => {
+  // Broken: the queue play books a waiter onto room that does not exist, so every verdict uses the wrong free room.
   it("P1 placement-fits: selectNodes only returns placements the nodes and the request allow", () => {
     fc.assert(fc.property(freeNodesArb.chain((nodes) => fc.tuple(fc.constant(nodes), requestArb(nodes.map((n) => n.name)), topoArb)),
       ([nodes, req, leaves]) => { checkPlacement(nodes, req, leaves); }), { ...params, numRuns: RUNS * 5 });
   });
+  // Broken: a free node looks taken ("queues" while the job would start), or a claim lands where its waiter cannot run.
   it("P2 claims-fit: the queue play claims no more than each node has free, only for waiters that may run there", () => {
     fc.assert(fc.property(scenarioArb, holds(checkClaims)), params);
   });
+  // Broken: the play starts jobs Slurm holds on a cap, eating room a new job could use; group-full banners go wrong.
   it("P3 caps-hold: the queue play starts no more jobs than GrpJobs and MaxJobsPerUser leave", () => {
     fc.assert(fc.property(scenarioArb, (sc) => { checkCaps(sc); }), params);
   });
@@ -394,15 +397,19 @@ describe("start verdict", () => {
     return { ...sc, jobs: sc.jobs.filter((j, i) => j.running || i === first)
       .map((j) => (j.running ? j : { ...j, reason: "Priority", bookedOn: [], req: [], exc: [], nodes: 1 })) };
   });
+  // Broken: the waiter's claim goes missing, so the next user is told "starts now" for the node it will take first.
   it("P4 lone-waiter-starts: a waiter alone in the queue that fits an in-service node is started", () => {
     fc.assert(fc.property(lone, holds(checkLoneWaiter)), params);
   });
+  // Broken: the walltime slider shows a long job starting now and a shorter one queueing.
   it("P5 shorter-never-worse: a shorter walltime never turns starts-now into queues", () => {
     fc.assert(fc.property(scenarioArb, holds(checkWalltime)), params);
   });
+  // Broken: the core / --mem slider's "starts now" zone holds values that queue, or stops short of values that start.
   it("P6 smaller-never-worse: fewer cores or less --mem never queues where more starts; the slider ends sit where it flips", () => {
     fc.assert(fc.property(scenarioArb, holds(checkSmaller)), { ...params, numRuns: Math.ceil(RUNS / 2) });
   });
+  // Broken: a partition is called free because of a node only a sibling partition can use.
   it("P7 own-nodes-only: a GPU partition's starts-now rests on a node of that partition with room", () => {
     fc.assert(fc.property(scenarioArb, holds(checkOwnNodes)), params);
   });
