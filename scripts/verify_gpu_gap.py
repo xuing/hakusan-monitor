@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Evidence for the two GPU rules the dashboard has not yet checked against
-real jobs (CPU has: docs/DESIGN.md section 4):
+real jobs (CPU has: the booking rule in web/src/lib/queue.ts):
 
 1. gap: a GPU node booked for a queued job (squeue SchedNodes) may take a new
    job only if it ends before the booking (lib/queue.ts nodeOpenUntil, the

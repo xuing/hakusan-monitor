@@ -49,7 +49,5 @@ src/
   types/         snapshot and API types
 ```
 
-How these fit together, and why: [`../docs/DESIGN.md`](../docs/DESIGN.md).
-
 The theme is built on **Radix Colors** scales (`src/index.css`); semantic
 status tokens map to their high-contrast steps in `tailwind.config.js`.

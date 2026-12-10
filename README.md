@@ -248,5 +248,5 @@ web/       React frontend (see web/README.md)
 tests/     backend unit tests
 scripts/   run.sh, cluster policy check, GPU memory probe, queue fixture capture
 deploy/    systemd units
-docs/      design (DESIGN.md), deployment (DEPLOY.md), architecture.svg, screenshots/
+docs/      deployment (DEPLOY.md), architecture.svg, screenshots/
 ```

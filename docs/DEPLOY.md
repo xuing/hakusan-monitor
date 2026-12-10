@@ -55,7 +55,7 @@ restart is still required to activate backend fixes.
 ### Daily cluster-policy verification
 
 Partition limits and defaults are read from the cluster (QoS, partitions,
-`job_submit.lua`) — see [DESIGN.md §3](DESIGN.md#3-cluster-policy-is-read-from-the-cluster). A daily timer checks that reading
+`job_submit.lua`; `backend/lua_policy.py` reads the Lua literally). A daily timer checks that reading
 against Slurm with held probe jobs and writes `data/policy_check.json`, which
 the service picks up on its next sample:
 
