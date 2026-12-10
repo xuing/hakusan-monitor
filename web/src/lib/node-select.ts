@@ -249,9 +249,12 @@ function evalTopo(nodes: FreeNode[], req: NodeRequest, table: Switch[], cpusOf: 
   if (req.required.length && done()) return taken;
 
   // usable nodes, grouped by weight: all equal for CPUs; a GPU job prefers
-  // nodes with more free GPUs (job_test.c: sched_weight | 0xff - near_gpu_cnt)
+  // nodes with more free GPUs (job_test.c: sched_weight | 0xff - near_gpu_cnt),
+  // counted only up to the GPUs it asks per node (gres_select_filter.c caps
+  // near_gres_cnt at max_node_gres = gres_per_node): spare GPUs it will not
+  // use do not pull it to a node
   const usable = order.filter((n) => !used.has(n) && (cpusOf.get(n) ?? 0) > 0);
-  const weight = (n: string) => (req.gpusPerNode > 0 ? 0xff - byName.get(n)!.gpus : 0);
+  const weight = (n: string) => (req.gpusPerNode > 0 ? 0xff - Math.min(byName.get(n)!.gpus, req.gpusPerNode) : 0);
 
   // step 2: the top switch — highest level with enough nodes and CPUs
   const inSwitch = (s: Switch) => usable.filter((n) => s.nodes.has(n));

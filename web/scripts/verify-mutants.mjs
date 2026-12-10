@@ -53,6 +53,9 @@ const MUTANTS = [
   ["M11", "src/lib/slurm.ts", "return Number.isFinite(sec) && sec > 0 ? startMs + sec * 1000 : undefined;",
     "return Number.isFinite(sec) ? startMs + sec * 1000 : undefined;",
     "P5 shorter-never-worse", "F1: no time limit (timeSec 0) reads as a job that ends now"],
+  ["M12", "src/lib/node-select.ts", "0xff - Math.min(byName.get(n)!.gpus, req.gpusPerNode)",
+    "0xff - byName.get(n)!.gpus",
+    "P4 lone-waiter-starts", "a GPU job's node weight counts spare GPUs it will not use"],
 ];
 
 const only = process.argv.slice(2);

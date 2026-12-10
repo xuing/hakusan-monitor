@@ -93,3 +93,31 @@ describe("node counts (get_node_cnts, slurmctld/node_scheduler.c)", () => {
     expect(placed?.map((t) => [t.name, t.cpus])).toEqual([["lcpcc-056", 4]]);
   });
 });
+
+describe("GPU node weights (cons_tres job_test.c, gres_select_filter.c)", () => {
+  // A GPU job prefers nodes with more free GPUs, but counts them only up to
+  // what it asks per node: near_gres_cnt is capped at gres_per_node. Found by
+  // P4 at seed -1043722599: weighting g4 by both its free GPUs put it first,
+  // it took the one node allowed with 7 of 8 cores, and the job never started.
+  const nodes: FreeNode[] = [
+    { name: "g1", cores: 4, memMb: 16_000, gpus: 1, gpuType: "" },
+    { name: "g2", cores: 8, memMb: 16_000, gpus: 1, gpuType: "" },
+    { name: "g4", cores: 7, memMb: 16_000, gpus: 2, gpuType: "" },
+  ];
+  const gpuJob = (over: Partial<NodeRequest>) =>
+    cpuJob({ cpus: 8, tasks: 0, minCpusNode: 1, memPerCpuMb: 0, gpusPerNode: 1, nodeLimit: 1, ...over });
+  it("places a one-GPU job on the node that fits, not the one with spare GPUs", () => {
+    expect(selectNodes(nodes, gpuJob({}), [])?.map((t) => t.name)).toEqual(["g2"]);
+  });
+  it("still prefers more free GPUs up to the job's own count", () => {
+    const two: FreeNode[] = [
+      { name: "a", cores: 8, memMb: 16_000, gpus: 2, gpuType: "" },
+      { name: "b", cores: 8, memMb: 16_000, gpus: 3, gpuType: "" },
+      { name: "c", cores: 8, memMb: 16_000, gpus: 4, gpuType: "" },
+    ];
+    // a 1-GPU job: all weigh the same, node order wins
+    expect(selectNodes(two, gpuJob({ cpus: 4 }), [])?.map((t) => t.name)).toEqual(["a"]);
+    // a 3-GPU job: a has too few GPUs; b and c weigh alike, node order picks b
+    expect(selectNodes(two, gpuJob({ cpus: 4, gpusPerNode: 3 }), [])?.map((t) => t.name)).toEqual(["b"]);
+  });
+});

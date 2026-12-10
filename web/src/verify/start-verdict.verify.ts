@@ -263,6 +263,13 @@ function checkLoneWaiter(sc: Scenario) {
   }
 }
 
+/** Counterexamples P4 found once, replayed on every run (random cases rarely
+ *  hit them). Seed -1043722599: a 1-GPU job weighted g4 by both its free GPUs,
+ *  took it as the one node allowed with 7 of 8 cores, and never started. */
+const P4_SEEN: Scenario[] = [
+  {"parts":[{"name":"gA","qos":"gA","defCores":2,"defTasks":0,"defMemPerCpu":0,"interactiveMin":0},{"name":"gB","qos":"gB","defCores":2,"defTasks":0,"defMemPerCpu":0,"interactiveMin":0},{"name":"cA","qos":"cA","defCores":1,"defTasks":0,"defMemPerCpu":0,"interactiveMin":0},{"name":"cB","qos":"cB","defCores":1,"defTasks":0,"defMemPerCpu":0,"interactiveMin":0}],"qos":{"gA":{"grpJobs":0,"maxJobsPerUser":0,"wallH":0,"maxNodes":0,"maxCores":0,"maxMemGb":0,"maxGpus":0},"gB":{"grpJobs":0,"maxJobsPerUser":0,"wallH":0,"maxNodes":1,"maxCores":0,"maxMemGb":0,"maxGpus":0},"qG":{"grpJobs":0,"maxJobsPerUser":0,"wallH":0,"maxNodes":0,"maxCores":0,"maxMemGb":0,"maxGpus":0},"cA":{"grpJobs":0,"maxJobsPerUser":0,"wallH":0,"maxNodes":0,"maxCores":0,"maxMemGb":0,"maxGpus":0},"cB":{"grpJobs":0,"maxJobsPerUser":0,"wallH":0,"maxNodes":0,"maxCores":0,"maxMemGb":0,"maxGpus":0},"qC":{"grpJobs":0,"maxJobsPerUser":0,"wallH":0,"maxNodes":0,"maxCores":0,"maxMemGb":0,"maxGpus":0}},"topology":false,"nodes":[{"name":"g1","parts":["gB"],"leaf":0,"cores":4,"memMb":16000,"gpus":1,"service":"up","coresUsed":0,"memUsedMb":0,"gpusUsed":0},{"name":"g2","parts":["gB"],"leaf":0,"cores":8,"memMb":16000,"gpus":1,"service":"up","coresUsed":0,"memUsedMb":0,"gpusUsed":0},{"name":"g3","parts":["gA"],"leaf":0,"cores":4,"memMb":16000,"gpus":1,"service":"up","coresUsed":0,"memUsedMb":0,"gpusUsed":0},{"name":"g4","parts":["gA","gB"],"leaf":0,"cores":8,"memMb":16000,"gpus":3,"service":"up","coresUsed":1,"memUsedMb":0,"gpusUsed":1},{"name":"c1","parts":["cB"],"leaf":0,"cores":4,"memMb":16000,"gpus":0,"service":"up","coresUsed":0,"memUsedMb":0,"gpusUsed":0},{"name":"c2","parts":["cA"],"leaf":0,"cores":4,"memMb":16000,"gpus":0,"service":"up","coresUsed":0,"memUsedMb":0,"gpusUsed":0}],"jobs":[{"running":false,"user":"u1","parts":["gB"],"reason":"Priority","priority":0,"submitAgoMin":1,"nodes":1,"cpus":8,"gpus":1,"memMb":0,"limitMin":0,"shape":"none","bookedOn":[],"bookedInMin":1,"req":[],"exc":[],"id":1,"hosts":[]},{"running":true,"user":"u1","parts":["gA"],"reason":"Priority","priority":0,"submitAgoMin":1,"nodes":1,"cpus":1,"gpus":1,"memMb":0,"limitMin":0,"shape":"none","bookedOn":[],"bookedInMin":1,"req":[],"exc":[],"id":2,"hosts":["g4"]}]},
+];
+
 /** -t values from short to long; 0 is "no limit", the longest. */
 const TIMES = [1800, 3600, 4 * 3600, 86400, 0];
 
@@ -399,7 +406,7 @@ describe("start verdict", () => {
   });
   // Broken: the waiter's claim goes missing, so the next user is told "starts now" for the node it will take first.
   it("P4 lone-waiter-starts: a waiter alone in the queue that fits an in-service node is started", () => {
-    fc.assert(fc.property(lone, holds(checkLoneWaiter)), params);
+    fc.assert(fc.property(lone, holds(checkLoneWaiter)), { ...params, examples: P4_SEEN.map((sc) => [sc]) });
   });
   // Broken: the walltime slider shows a long job starting now and a shorter one queueing.
   it("P5 shorter-never-worse: a shorter walltime never turns starts-now into queues", () => {
