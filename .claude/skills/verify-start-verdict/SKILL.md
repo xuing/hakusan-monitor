@@ -5,7 +5,7 @@ description: "How to read and act on a failure of the start-verdict verification
 
 # Start-verdict verification
 
-`npm test` runs the 7 properties at a fixed seed; `cd web && npm run verify` explores new seeds (~5 s, `VERIFY_RUNS=3000` to go deeper); `npm run verify:mutants` (each mutant must be caught, ~55 s) runs in CI. What each property guards is written above it in web/src/verify/start-verdict.verify.ts; the generator's bounds are in the header of start-verdict.scenario.ts.
+`npm test` runs the 7 properties at a fixed seed; `cd web && npm run verify` explores new seeds (~5 s, `VERIFY_RUNS=3000` to go deeper). `npm run verify:mutants` (each mutant must be caught at seed 1, ~55 s) runs in CI; `npm run verify:mutants -- --rounds N` counts how often each mutant is caught at N new seeds. The nightly workflow (.github/workflows/nightly-verify.yml) runs both explorations. What each property guards is written above it in web/src/verify/start-verdict.verify.ts; the generator's bounds are in the header of start-verdict.scenario.ts.
 
 ## A property fails
 
@@ -14,6 +14,15 @@ description: "How to read and act on a failure of the start-verdict verification
 3. If Slurm would do what the code did, the property's oracle or the generator is wrong (a modeling error; also a case the backend never produces or Slurm rejects at submit). Fix it there, say why in a comment, and run `verify:mutants` to show the property can still fail.
 4. Otherwise it is a real bug: fix it where the rule lives (one home per rule; callers go through it), add a mutant to verify-mutants.mjs that puts it back, and pin the counterexample in a unit test.
 5. Never narrow a property or the generator so that a real bug passes.
+
+## A mutant is caught in fewer rounds than were run
+
+`M2 MISSED 9/10` means random cases reach that break only some of the time, so a real bug of the same kind can slip past a seed. Do not lower the rounds or drop the mutant.
+
+1. Apply the mutant's replacement to the working tree by hand, run `VERIFY_SEED=1 npm run verify -- -t "<property id>"` (try other seeds until it fails), and copy the shrunk counterexample.
+2. `git checkout` the mutated file.
+3. Add the scenario to that property's replayed examples (`P2_SEEN`, `P4_SEEN` in start-verdict.verify.ts; add `examples:` to the property if it has none), with a comment saying what it reaches.
+4. Check: `npm run verify` passes on the real code, and `npm run verify:mutants -- --rounds 12 <id>` catches it 12/12.
 
 ## A change is intended
 

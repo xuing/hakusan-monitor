@@ -5,6 +5,14 @@
 // dir, and the copy's verify suite must then fail the named test. See
 // .claude/skills/verify-start-verdict/SKILL.md.
 //
+//   npm run verify:mutants                    one round at seed 1 (or VERIFY_SEED): same answer every time, for CI
+//   npm run verify:mutants -- --rounds 30     30 rounds per mutant at new seeds: how often each is caught
+//   npm run verify:mutants -- M2 M4           only these mutants
+//
+// A mutant caught in fewer rounds than were run means random cases seldom
+// reach that break: add a scenario that reaches it to the property's
+// replayed examples (P2_SEEN, P4_SEEN in start-verdict.verify.ts).
+//
 // What it writes: only inside that temp dir, removed at the end. The copy
 // gets its own node_modules directory whose entries are symlinks to
 // web/node_modules/<package> (read only); the Vite/Vitest caches
@@ -58,7 +66,23 @@ const MUTANTS = [
     "P4 lone-waiter-starts", "a node with spare GPUs is taken first, whole, as if it weighed less"],
 ];
 
-const only = process.argv.slice(2);
+const args = process.argv.slice(2);
+const at = args.indexOf("--rounds");
+const exploring = at >= 0;
+const rounds = exploring ? Number(args[at + 1]) : 1;
+if (!Number.isSafeInteger(rounds) || rounds < 1) {
+  console.error("--rounds takes a whole number of 1 or more");
+  process.exit(2);
+}
+const only = args.filter((a, i) => !exploring || (i !== at && i !== at + 1));
+const unknown = only.filter((id) => !MUTANTS.some((m) => m[0] === id));
+if (unknown.length) {
+  console.error("no such mutant: " + unknown.join(", ") + " (known: " + MUTANTS.map((m) => m[0]).join(" ") + ")");
+  process.exit(2);
+}
+// without --rounds: one round at seed 1 (or VERIFY_SEED), the same answer every time;
+// with --rounds: each round takes a new seed
+const seed = exploring ? "" : (process.env.VERIFY_SEED || "1");
 const tmp = mkdtempSync(path.join(tmpdir(), "verify-mutants-"));
 for (const f of ["src", "package.json", "vite.config.ts", "vitest.verify.config.ts", "tsconfig.json", "tsconfig.app.json", "tsconfig.node.json"]) {
   cpSync(path.join(web, f), path.join(tmp, f), { recursive: true });
@@ -84,23 +108,30 @@ try {
     }
     writeFileSync(target, original.replace(from, () => to));
     const report = path.join(tmp, "report-" + id + ".json");
-    try {
-      execFileSync("npx", ["vitest", "run", "--config", "vitest.verify.config.ts", "--reporter=json", "--outputFile=" + report],
-        { cwd: tmp, stdio: "ignore", env: { ...process.env, VERIFY_SEED: process.env.VERIFY_SEED ?? "" } });
-    } catch { /* a failing suite exits non-zero; the report says which test */ }
+    let caughtRounds = 0;
+    const others = new Set();
+    for (let round = 0; round < rounds; round++) {
+      try {
+        execFileSync("npx", ["vitest", "run", "--config", "vitest.verify.config.ts", "--reporter=json", "--outputFile=" + report],
+          { cwd: tmp, stdio: "ignore", env: { ...process.env, VERIFY_SEED: seed } });
+      } catch { /* a failing suite exits non-zero; the report says which test */ }
+      const results = JSON.parse(readFileSync(report, "utf8")).testResults.flatMap((r) => r.assertionResults);
+      rmSync(report);
+      const hit = results.filter((r) => r.title.startsWith(test));
+      if (hit.length > 0 && hit.every((r) => r.status === "failed")) caughtRounds++;
+      for (const r of results) if (r.status === "failed" && !r.title.startsWith(test)) others.add(r.title.split(":")[0].split(" (")[0]);
+    }
     writeFileSync(target, original);
-    const results = JSON.parse(readFileSync(report, "utf8")).testResults.flatMap((r) => r.assertionResults);
-    const hit = results.filter((r) => r.title.startsWith(test));
-    const caught = hit.length > 0 && hit.every((r) => r.status === "failed");
-    const others = results.filter((r) => r.status === "failed" && !r.title.startsWith(test)).map((r) => r.title.split(":")[0].split(" (")[0]);
-    console.log(id + " " + (caught ? "caught " : "MISSED ") + "by " + test + (others.length ? " (also: " + [...new Set(others)].join(", ") + ")" : "") + " -- " + what);
+    const caught = caughtRounds === rounds;
+    const tally = exploring ? caughtRounds + "/" + rounds + " " : "";
+    console.log(id + " " + (caught ? "caught " : "MISSED ") + tally + "by " + test + (others.size ? " (also: " + [...others].join(", ") + ")" : "") + " -- " + what);
     if (!caught) bad++;
   }
 } finally {
   rmSync(tmp, { recursive: true, force: true });
 }
 if (bad) {
-  console.log(bad + " mutant(s) not caught or not applicable");
+  console.log(bad + " mutant(s) not caught" + (exploring ? " in every round" : "") + " or not applicable");
   process.exit(1);
 }
 console.log("every mutant caught");
