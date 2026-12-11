@@ -33,7 +33,7 @@ written into the code.
 
 | Partitions | Analytics |
 |---|---|
-| ![Partitions page: A40 and A100 partitions with their limits, group and per-user caps, and whether the default request starts now.](docs/screenshots/partitions.png) | ![Analytics page, GPU view: allocation over 13 weeks, the queue week by week (people waiting, wait before a job starts, share of long runs, share of the five biggest users), when people submit, when GPUs are free.](docs/screenshots/analytics-gpu.png) |
+| ![Partitions page: A40 and A100 partitions with their limits, group and per-user caps, and whether the default request starts now.](docs/screenshots/partitions.png) | ![Analytics page, GPU view: allocation over 13 weeks and the queue week by week (people waiting, wait before a job starts, share of long runs, share of the five biggest users).](docs/screenshots/analytics-gpu.png) |
 
 The CPU view of Analytics asks the same questions of whole nodes:
 [screenshot](docs/screenshots/analytics-cpu.png). User names are masked in all
