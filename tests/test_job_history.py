@@ -153,6 +153,51 @@ class CollectorTests(unittest.TestCase):
         self.assertEqual(len(self.src.windows), 3)                 # 30 + 30 + 10 days
         self.assertEqual(self.store.meta_get("jobs_fetched_at"), str(now))
 
+    def collector_after_a_restart(self, snapshot_on_look):
+        """A collector that starts with the previous run's payload cached and a
+        sampler whose first snapshot exists from the given look on (None: never).
+        Returns (collector, events): every look at the snapshot and every sacct read, in order."""
+        import time
+        self.store.meta_set("analytics_cache", '{"from": "the last run"}')
+        self.store.meta_set("jobs_backfill_done", "1")
+        self.store.meta_set("jobs_fetched_at", int(time.time()) - 600)     # step() reads sacct up to the real clock
+        events = []
+        read = self.src._exec
+
+        def sacct(script, timeout=None):
+            events.append("sacct")
+            return read(script, timeout)
+
+        def snapshot():
+            events.append("look")
+            return {"pools": []} if snapshot_on_look and events.count("look") >= snapshot_on_look else None
+
+        self.src._exec = sacct
+        col = jh.JobHistoryCollector(self.src, self.store, snapshot, lambda *a: {"from": "this run"})
+        col.SNAPSHOT_WAIT_S, col.SNAPSHOT_POLL_S = 0.2, 0.01
+        return col, events
+
+    def test_a_step_before_the_first_snapshot_waits_for_it_then_computes(self):
+        import time
+        col, events = self.collector_after_a_restart(snapshot_on_look=3)
+        self.assertEqual(col.payload()["from"], "the last run")      # served from the start
+        col.step(time.time())
+        self.assertEqual(col.payload()["from"], "this run")          # not one interval later
+        self.assertEqual(events.count("sacct"), 1)
+        # sacct, settling and the sweep all ran after the snapshot existed
+        self.assertGreaterEqual(events[:events.index("sacct")].count("look"), 3)
+
+    def test_a_step_without_any_snapshot_gives_up_waiting_and_keeps_the_cached_payload(self):
+        import time
+        col, events = self.collector_after_a_restart(snapshot_on_look=None)
+        t0 = time.monotonic()
+        col.step(time.time())
+        self.assertLess(time.monotonic() - t0, 5)                    # the wait is bounded
+        self.assertGreater(events[:events.index("sacct")].count("look"), 3)   # it did wait: several looks, then sacct
+        self.assertEqual(events.count("sacct"), 1)                   # the job history is still kept current
+        self.assertEqual(col.payload()["from"], "the last run")
+        self.assertEqual(col.computed_at, 0)                         # the analytics are still due at the next step
+
     def test_payload_before_and_after_the_first_result(self):
         self.col.status = "ready"            # sacct read, nothing computed yet
         self.assertEqual(self.col.payload()["status"], "idle")

@@ -235,11 +235,14 @@ class JobHistoryCollector:
     saved, so a restart resumes). Afterwards every `interval` seconds it re-reads
     the window since the previous run, and recomputes the analytics payload every
     `analytics_interval` seconds. The last payload is cached in the store so a
-    restart serves it at once instead of an empty page.
+    restart serves it at once instead of an empty page; a step waits up to
+    SNAPSHOT_WAIT_S for the sampler's first snapshot before it does anything.
     """
     CHUNK_DAYS = 30
     CHUNK_PAUSE_S = 2
     MARGIN_S = 300
+    SNAPSHOT_WAIT_S = 120       # a step waits this long for a snapshot to exist
+    SNAPSHOT_POLL_S = 2
 
     def __init__(self, source, store, snapshot_fn, compute_fn, interval=600, retain_days=400,
                  analytics_interval=1800):
@@ -281,6 +284,15 @@ class JobHistoryCollector:
     def step(self, now):
         if not self.enabled:
             return
+        if not self.snapshot_fn():
+            # The server has just started and the sampler has no snapshot yet.
+            # Settling, the sweep and the analytics all read it: without one
+            # this step would compute nothing, and the previous run's cached
+            # payload would stay up until the next step, an `interval` later.
+            deadline = time.monotonic() + self.SNAPSHOT_WAIT_S
+            while not self.snapshot_fn() and time.monotonic() < deadline:
+                time.sleep(self.SNAPSHOT_POLL_S)
+            now = time.time()
         if not self.store.meta_get("jobs_backfill_done"):
             self._backfill(now)
         self._incremental(time.time())
