@@ -226,6 +226,7 @@ Set these in the environment or in `.env`.
 | `GET /api/meta` | cluster name, Slurm version, partitions, container info |
 | `GET /api/site` | site name, links, page switches, partition order, cluster time zone and site strings |
 | `GET /api/health` | liveness, data source, data age, and the last database error (`store_error`) |
+| `GET /llms.txt` | for a program that reads the dashboard for a person: the endpoints above and what each holds, as [llms.txt](https://llmstxt.org/) Markdown with links relative to the file |
 | `POST /api/refresh` | ask for a sample now: 202 when one is started or queued, 429 with `retry_after` within `HM_REFRESH_MIN_INTERVAL` of the last one |
 
 ## Data and privacy

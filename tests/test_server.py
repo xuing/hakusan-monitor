@@ -1,6 +1,7 @@
 import http.client
 import json
 import os
+import re
 import socket
 import sqlite3
 import tempfile
@@ -9,8 +10,10 @@ import time
 import unittest
 from unittest.mock import patch
 
+from backend import llms_txt
 from backend.server import (
-    CFG, Engine, Handler, ThreadingHTTPServer, _normalize_alt_path, alt_shadows_main, build_id, load_static_assets,
+    CFG, SITE, Engine, Handler, ThreadingHTTPServer, _normalize_alt_path, alt_shadows_main, build_id,
+    load_static_assets,
 )
 
 
@@ -22,6 +25,28 @@ class _FakeEngine:
 
     def request_refresh(self):
         return {"accepted": True, "retry_after": 0}
+
+
+class _AnsweringEngine(_FakeEngine):
+    """An engine that has an answer for every GET endpoint."""
+    jobs = type("Jobs", (), {"enabled": True, "payload": lambda self: {"status": "idle"}})()
+    store = type("Store", (), {"login_history": lambda self, since, until, points: [],
+                               "visit_stats": lambda self, days: {"days": days}})()
+
+    def snapshot(self):
+        return {"schema_version": 1}
+
+    def health(self):
+        return {"ok": True}
+
+    def meta(self):
+        return {}
+
+    def login_snapshot(self):
+        return {"nodes": []}
+
+    def policy_source(self):
+        return {}
 
 
 class ServerBehaviorTests(unittest.TestCase):
@@ -94,6 +119,49 @@ class ServerBehaviorTests(unittest.TestCase):
             self.assertEqual(get("/", {"User-Agent": "kube-probe/1.31", "Accept": "*/*"}), 200)
             self.assertEqual(get("/", {**browser, "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1)"}), 200)
             self.assertEqual(len(visits), 2)
+
+    def test_llms_txt_names_only_endpoints_the_server_answers(self):
+        engine = _AnsweringEngine()
+        status, headers, body = self.request("GET", "/llms.txt", engine=engine, headers={"Accept": "*/*"})
+        self.assertEqual(status, 200)
+        self.assertEqual(dict(headers)["Content-Type"], "text/markdown; charset=utf-8")
+        text = body.decode()
+        site = SITE.public(None)
+        self.assertTrue(text.startswith(f"# {site['name']} Monitor\n\n> "), text[:80])
+        self.assertIn(site["cluster"], text)
+        links = re.findall(r"\]\(([^)]+)\)", text)
+        self.assertIn("api/snapshot", links)
+        self.assertIn("api/analytics", links)
+        for link in links:                                  # relative to /llms.txt
+            if link == "api/stream":                        # a stream never ends: HEAD says it is GET-only
+                status, headers, _ = self.request("HEAD", "/" + link, engine=engine)
+                self.assertEqual((status, dict(headers)["Allow"]), (405, "GET"))
+                continue
+            status, _, answer = self.request("GET", "/" + link, engine=engine)
+            self.assertEqual(status, 200, f"{link}: {answer[:80]!r}")
+        self.assertEqual(self.request("GET", "/api/no-such-endpoint", engine=engine)[0], 404)
+        # the page follows the running instance: no job history, no Analytics link
+        with patch.object(type(engine.jobs), "enabled", False):
+            self.assertNotIn(b"api/analytics", self.request("GET", "/llms.txt", engine=engine)[2])
+        status, _, body = self.request("HEAD", "/llms.txt", engine=engine)
+        self.assertEqual((status, body), (200, b""))
+
+    def test_llms_txt_lists_an_endpoint_only_while_it_is_served(self):
+        said = dict(name="Site", cluster="c1", org="Org", interval=120, analytics_interval=1800, mask_users=False)
+        full = llms_txt.render(**said, login_nodes=True, job_history=True)
+        self.assertIn("Slurm cluster c1 (Org)", full)
+        self.assertIn("sampled about every 2 min", full)
+        self.assertIn("recomputed about every 30 min", full)
+        self.assertIn("with the user's login name (`user_name`)", full)
+        self.assertIn("with a masked user name (`user_name`)", llms_txt.render(**{**said, "mask_users": True},
+                                                                               login_nodes=True, job_history=True))
+        bare = llms_txt.render(**{**said, "org": "", "interval": 90}, login_nodes=False, job_history=False)
+        self.assertIn("Slurm cluster c1:", bare)
+        self.assertIn("sampled about every 90 s", bare)
+        for gone in ("api/login-nodes", "api/analytics", "job history", "Job history"):
+            self.assertIn(gone, full)
+            self.assertNotIn(gone, bare)
+        self.assertEqual([llms_txt._every(s) for s in (7200, 3601, 2.5, 59)], ["2 h", "3601 s", "2.5 s", "59 s"])
 
     def test_missing_asset_and_robots_do_not_fall_back_to_spa(self):
         with tempfile.TemporaryDirectory() as frontend:

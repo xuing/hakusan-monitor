@@ -23,6 +23,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import analytics               # noqa: E402
+import llms_txt                # noqa: E402
 import normalize as nz          # noqa: E402
 import site_config              # noqa: E402
 from job_history import JobHistoryCollector  # noqa: E402
@@ -572,6 +573,8 @@ class Handler(BaseHTTPRequestHandler):
                 return self._api(api_path)
             if self._should_redirect_public():
                 return self._redirect_public(path)
+            if path == "/llms.txt":
+                return self._llms_txt()
             if self._has_alt_ui():
                 prefix = CFG["alt_ui_path"]
                 if path == prefix:
@@ -729,6 +732,31 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Location", public_location(CFG["public_url"], path, urlparse(self.path).query))
         self.send_header("Content-Length", "0")
         self.end_headers()
+
+    def _llms_txt(self):
+        """The endpoints behind the pages, for a program that reads the dashboard for a person."""
+        eng = self.engine
+        site = SITE.public(eng.src.policy_snapshot)
+        text = llms_txt.render(
+            name=site["name"], cluster=site["cluster"], org=site["org"],
+            interval=CFG["interval"], analytics_interval=CFG["analytics_interval"],
+            login_nodes=bool(CFG["login_nodes"]) or CFG["source"] in ("mock", "local"),
+            job_history=bool(eng.jobs.enabled), mask_users=CFG["mask_users"])
+        data = text.encode()
+        compressed = len(data) >= 1024 and "gzip" in self.headers.get("Accept-Encoding", "").lower()
+        if compressed:
+            data = gzip.compress(data, compresslevel=5)
+        self.send_response(200)
+        self.send_header("Content-Type", "text/markdown; charset=utf-8")
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        if compressed:
+            self.send_header("Content-Encoding", "gzip")
+            self.send_header("Vary", "Accept-Encoding")
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def _static(self, path, assets=None):
         table = self.static_assets if assets is None else assets
