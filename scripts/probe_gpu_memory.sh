@@ -2,26 +2,28 @@
 # Confirms the GPU memory sizes the dashboard shows (the "gpus" table in
 # sites/hakusan.json) on the real cards: one 5-minute job per GPU partition
 # runs nvidia-smi, then a TINY job — after all of them, whatever their outcome —
-# writes ~/hm-gpu-mem/conclusion.md on hakusan. The GPU jobs wait in the queue
-# until a card is free; nothing needs to stay connected.
+# writes conclusion.md into this run's own folder on hakusan,
+# ~/Claude/projects/hakusan-monitor/probes/gpu-memory/<date-time>/. The GPU jobs
+# wait in the queue until a card is free; nothing needs to stay connected.
 #
 #   scripts/probe_gpu_memory.sh            submit
-#   scripts/probe_gpu_memory.sh --result   print the conclusion (or the queue)
+#   scripts/probe_gpu_memory.sh --result   print the latest run's conclusion (or the queue)
 set -eu
-HOST=${HM_PROBE_HOST:-s2510082@hakusan2}
-DIR=hm-gpu-mem
-SSH=(ssh -o BatchMode=yes -o ConnectTimeout=15 "$HOST")
+BASE=Claude/projects/hakusan-monitor/probes/gpu-memory
+# reaches the cluster as scripts/cluster does (host and key from .env)
+SSH=("$(dirname "$0")/cluster")
 
 if [ "${1:-}" = "--result" ]; then
-  "${SSH[@]}" "cat ~/$DIR/conclusion.md 2>/dev/null || { echo 'not finished yet:'; squeue -h -u \$USER -n hm-gpumem,hm-gpumem-conclude -o '%i %j %P %T %r %S'; }"
+  "${SSH[@]}" "last=\$(ls -d ~/$BASE/*/ 2>/dev/null | tail -1); [ -n \"\$last\" ] || { echo 'no run yet'; exit 1; }; echo \"run: \$last\"; cat \"\$last/conclusion.md\" 2>/dev/null || { echo 'not finished yet:'; squeue -h -u \$USER -n hm-gpumem,hm-gpumem-conclude -o '%i %j %P %T %r %S'; }"
   exit 0
 fi
+# a fresh folder per run, so a reading or conclusion from an earlier run is never taken for this one's
+DIR=$BASE/$(date +%Y-%m-%d-%H%M%S)-$$
 
 # partition : model : GB the catalog states (keep in step with the site file's "gpus")
 PROBES=("GPU-1:A40:48" "GPU-1A:A100:40")
 
-"${SSH[@]}" "mkdir -p ~/$DIR"
-scp -q -o BatchMode=yes "$(dirname "$0")/gpu_memory_conclude.sh" "$HOST:$DIR/conclude.sh"
+"${SSH[@]}" "mkdir -p ~/$DIR && cat > ~/$DIR/conclude.sh" <"$(dirname "$0")/gpu_memory_conclude.sh"
 
 specs=()
 ids=()

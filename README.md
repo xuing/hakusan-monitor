@@ -248,7 +248,9 @@ backend/   server.py · sources.py · normalize.py · site_config.py · store.py
 sites/     site files (hakusan.json)
 web/       React frontend (see web/README.md)
 tests/     backend unit tests
-scripts/   run.sh, cluster policy check, GPU memory probe, queue fixture capture
+scripts/   run.sh, cluster (runs a command on the cluster from ~/Claude/projects/hakusan-monitor/run),
+           cluster policy check, GPU memory probe, queue fixture capture,
+           hooks/cluster_guard.py (Claude Code hook: cluster access only via scripts/cluster)
 deploy/    systemd units
 docs/      deployment (DEPLOY.md), architecture.svg, screenshots/
 ```

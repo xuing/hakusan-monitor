@@ -1,0 +1,60 @@
+#!/bin/bash
+# Runs a command on the cluster for this repo. The remote shell starts in
+# ~/Claude/projects/hakusan-monitor/run, so a job submitted without -o writes
+# its slurm-<id>.out there and a relative path lands there, not in ~.
+# An explicit -o or #SBATCH --output still decides where a job's log goes.
+#
+#   scripts/cluster 'squeue -u $USER'      one command, quoted for the remote shell as with ssh
+#   scripts/cluster < probe.sh             a script on stdin
+#   scripts/cluster 'cat > x.sh' < x.sh    copy a file into run/
+#
+# Host and options come from HM_SSH_HOST (comma list: the first that answers
+# runs the command, once) and HM_SSH_OPTS, from the environment or else from
+# the repo's .env.
+set -eu
+root=$(cd "$(dirname "$0")/.." && pwd)
+
+# .env is read the way systemd's EnvironmentFile reads it, not sourced:
+# its values are not all valid shell.
+eval "$(python3 - "$root/.env" <<'EOF'
+import os, shlex, sys
+vals = {}
+try:
+    for line in open(sys.argv[1]):
+        line = line.strip()
+        if line.startswith(("HM_SSH_HOST=", "HM_SSH_OPTS=")):
+            k, v = line.split("=", 1)
+            if len(v) >= 2 and v[0] in "\"'" and v[-1] == v[0]:
+                v = v[1:-1]
+            vals[k] = v
+except FileNotFoundError:
+    pass
+host = os.environ.get("HM_SSH_HOST") or vals.get("HM_SSH_HOST", "")
+opts = shlex.split(os.environ.get("HM_SSH_OPTS") or vals.get("HM_SSH_OPTS", ""))
+print(f"HM_SSH_HOST={shlex.quote(host)}")
+print("opts=(" + " ".join(shlex.quote(o) for o in opts) + ")")
+print("parsed=1")
+EOF
+)"
+[ "${parsed:-}" = 1 ] || { echo "scripts/cluster: could not read HM_SSH_HOST / HM_SSH_OPTS (check the quoting in .env)" >&2; exit 2; }
+[ -n "$HM_SSH_HOST" ] || { echo "scripts/cluster: HM_SSH_HOST is not set (.env or environment)" >&2; exit 2; }
+
+# The prelude stops before the command if it cannot enter run/, so a command
+# never falls back to running in ~.
+prelude='W=$HOME/Claude/projects/hakusan-monitor/run; mkdir -p "$W" && cd "$W" || exit 97'
+if [ $# -gt 0 ]; then
+  remote="$prelude"$'\n'"$*"
+else
+  remote="$prelude"$'\n''exec bash -s'
+fi
+
+# Pick the host with a no-op first, so a command (or a script on stdin) runs
+# exactly once and is never retried on another host after it started.
+IFS=, read -ra hosts <<<"$HM_SSH_HOST"
+for h in "${hosts[@]}"; do
+  if ssh "${opts[@]}" -o BatchMode=yes "$h" true </dev/null; then
+    exec ssh "${opts[@]}" -o BatchMode=yes "$h" "$remote"
+  fi
+done
+echo "scripts/cluster: no host in HM_SSH_HOST answered ($HM_SSH_HOST)" >&2
+exit 255
