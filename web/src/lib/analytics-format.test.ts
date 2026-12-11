@@ -14,6 +14,8 @@ import {
   shapeLabels,
   spacedTicks,
   submitFinding,
+  topUsersFinding,
+  topUsersSeries,
   unitSteps,
   usersFinding,
   waitText,
@@ -142,6 +144,38 @@ describe("queue trend", () => {
     // the last complete week has no value: the four weeks at 30 before it are not "the last 4 weeks"
     expect(queueFinding(weekly([10, 10, 10, 10, 30, 30, 30, 30, null], false))).toBeNull();
     expect(queueFinding(weekly([10, null, 10, 10, 30, 30, 30, 30], false))).toBeNull();
+  });
+
+  it("the biggest users' share is the mean of the same last 4 complete weeks", () => {
+    const view = (top_share: (number | null)[], top_long: (number | null)[], partial = true) =>
+      ({ weekly: { partial, queue: { top_share, top_long, top_users: 5 } } }) as unknown as AnalyticsView;
+    // the running week (0.9 / 0.9) is left out; the week before the four (0.1) too
+    const f = topUsersFinding(view([0.1, 0.4, 0.5, 0.5, 0.6, 0.9], [0.1, 0.2, 0.3, 0.3, 0.4, 0.9]));
+    expect(f).toMatchObject({ weeks: 4, users: 5 });
+    expect(f!.top).toBeCloseTo(0.5);
+    expect(f!.long).toBeCloseTo(0.3);
+    // the last complete week still has a young running job: the share stands, the long part is not known
+    const open = topUsersFinding(view([0.4, 0.5, 0.5, 0.6, 0.9], [0.2, 0.3, 0.3, null, null]));
+    expect(open!.top).toBeCloseTo(0.5);
+    expect(open!.long).toBeNull();
+    // a mean, not a median: one week at 90% moves it
+    expect(topUsersFinding(view([0.5, 0.5, 0.5, 0.9], [0.1, 0.1, 0.1, 0.5], false))!.top).toBeCloseTo(0.6);
+    expect(topUsersFinding(view([0.5, 0.5, 0.5, 0.9], [0.1, 0.1, 0.1, 0.5], false))!.long).toBeCloseTo(0.2);
+    // a week below the user threshold, too few weeks, or an older payload: nothing to say
+    expect(topUsersFinding(view([0.4, null, 0.5, 0.6], [0.2, null, 0.3, 0.4], false))).toBeNull();
+    expect(topUsersFinding(view([0.4, 0.5, 0.6], [0.2, 0.3, 0.4], false))).toBeNull();
+    expect(topUsersFinding({ weekly: { partial: true, queue: { waiting_all: [] } } } as unknown as AnalyticsView)).toBeNull();
+  });
+
+  it("the biggest-users chart draws a week only where both lines are known", () => {
+    const view = (top_share?: (number | null)[], top_long?: (number | null)[]) =>
+      ({ weekly: { partial: true, queue: { top_share, top_long, top_users: 5 } } }) as unknown as AnalyticsView;
+    // week 0: under the user threshold. Weeks 3 and 4: a young running job, the long part is open
+    expect(topUsersSeries(view([null, 0.8, 0.6, 0.55, 0.5], [null, 0.65, 0, null, null])))
+      .toEqual({ all: [null, 0.8, 0.6, null, null], long: [null, 0.65, 0, null, null] });
+    expect(topUsersSeries(view([0.5, 0.6], [null, null]))).toBeNull();
+    expect(topUsersSeries(view([null, null], [null, null]))).toBeNull();
+    expect(topUsersSeries(view())).toBeNull();                       // a payload from before the series
   });
 
   it("axis tops are round and at or above the largest value", () => {

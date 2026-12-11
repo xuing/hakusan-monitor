@@ -191,6 +191,19 @@ export function recentWeeks<T>(series: T[], partial: boolean, weeks = 13): T[] {
   return full.slice(Math.max(0, full.length - weeks));
 }
 
+/** The mean of a run of weeks; null while one of them has no value. */
+function weeksMean(xs: (number | null)[]): number | null {
+  let sum = 0;
+  for (const v of xs) {
+    if (v == null) return null;
+    sum += v;
+  }
+  return xs.length ? sum / xs.length : null;
+}
+
+/** A weekly series without the running week. */
+const completeWeeks = <T,>(view: AnalyticsView, xs: T[]) => (view.weekly.partial ? xs.slice(0, -1) : xs);
+
 /** Mean number of people queued over the last `weeks` complete weeks, and
  *  over the (up to 13) complete weeks before them; null until there are at
  *  least `weeks` earlier weeks to compare with, or while one of the weeks
@@ -198,23 +211,42 @@ export function recentWeeks<T>(series: T[], partial: boolean, weeks = 13): T[] {
 export function queueFinding(view: AnalyticsView, weeks = 4) {
   const all = view.weekly.queue?.waiting_all;
   if (!all) return null;
-  const full = view.weekly.partial ? all.slice(0, -1) : all;
+  const full = completeWeeks(view, all);
   const cut = Math.max(0, full.length - weeks);
   const recent = full.slice(cut);
   const before = full.slice(Math.max(0, cut - 13), cut);
   if (recent.length < weeks || before.length < weeks) return null;
-  const mean = (xs: (number | null)[]) => {
-    let sum = 0;
-    for (const v of xs) {
-      if (v == null) return null;
-      sum += v;
-    }
-    return sum / xs.length;
-  };
-  const r = mean(recent);
-  const b = mean(before);
+  const r = weeksMean(recent);
+  const b = weeksMean(before);
   if (r == null || b == null) return null;
   return { recent: r, before: b, weeks: recent.length, beforeWeeks: before.length };
+}
+
+/** The two lines of the biggest-users chart: all their runs, and their long
+ *  runs. The second is a part of the first, so a week is drawn only where both
+ *  are known: a week whose long part is still open shows neither. Null for a
+ *  payload without the series, or when no week has both. */
+export function topUsersSeries(view: AnalyticsView) {
+  const q = view.weekly.queue;
+  if (!q?.top_share || !q.top_long) return null;
+  const long = q.top_long;
+  const all = q.top_share.map((v, i) => (long[i] == null ? null : v));
+  return all.some((v) => v != null) ? { all, long: long.map((v, i) => (all[i] == null ? null : v)) } : null;
+}
+
+/** Over the same last `weeks` complete weeks: the mean weekly share of
+ *  resource-hours used by each week's biggest users, and the part of it from
+ *  their long runs (null while one of the weeks has none yet). Null when one
+ *  of the weeks has no share, or for a payload without the series. */
+export function topUsersFinding(view: AnalyticsView, weeks = 4) {
+  const q = view.weekly.queue;
+  if (!q?.top_share || !q.top_users) return null;
+  const last = (xs: (number | null)[]) => completeWeeks(view, xs).slice(-weeks);
+  const share = last(q.top_share);
+  const top = share.length < weeks ? null : weeksMean(share);
+  if (top == null) return null;
+  const longs = last(q.top_long ?? []);
+  return { top, long: longs.length < weeks ? null : weeksMean(longs), weeks, users: q.top_users };
 }
 
 /** The first week of each month on a weekly axis; a week belongs to the month its Thursday is in. */

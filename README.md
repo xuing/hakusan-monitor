@@ -20,7 +20,7 @@ Python (standard library only); the frontend is a React app the backend serves.
 |---|---|
 | **Overview** | How full is each hardware pool (A40, A100, H100, CPU, …)? Where can my job start now? Who is using what, and when do GPUs free up? |
 | **Partitions** | Per-partition load and queue, limits, and whether the default request starts now — with a copyable `salloc` / `sbatch` command. |
-| **Analytics** | From the job history: the queue week by week (people waiting, wait before a job starts, share of long runs), when people submit, when GPUs or whole nodes are free, queue wait per partition, how much of the requested time jobs use, job shapes, interactive sessions, weekly allocation, active users, outcomes. GPU and CPU views. |
+| **Analytics** | From the job history: the queue week by week (people waiting, wait before a job starts, share of long runs, share of the five biggest users), when people submit, when GPUs or whole nodes are free, queue wait per partition, how much of the requested time jobs use, job shapes, interactive sessions, weekly allocation, active users, outcomes. GPU and CPU views. |
 | **Login nodes** | Load, CPU / I/O wait, memory, disk pressure and top processes on hakusan1 / hakusan2. |
 | **Nodes**, **Jobs** | Every node and every job in sortable, filterable tables. |
 | **Slurm guide**, **Containers** | How to submit on Hakusan, and SingularityCE usage (SIF images, Docker conversion, `--nv`). |
@@ -33,7 +33,7 @@ written into the code.
 
 | Partitions | Analytics |
 |---|---|
-| ![Partitions page: A40 and A100 partitions with their limits, group and per-user caps, and whether the default request starts now.](docs/screenshots/partitions.png) | ![Analytics page, GPU view: allocation over 13 weeks, the queue week by week (people waiting, wait before a job starts, share of long runs), when people submit, when GPUs are free.](docs/screenshots/analytics-gpu.png) |
+| ![Partitions page: A40 and A100 partitions with their limits, group and per-user caps, and whether the default request starts now.](docs/screenshots/partitions.png) | ![Analytics page, GPU view: allocation over 13 weeks, the queue week by week (people waiting, wait before a job starts, share of long runs, share of the five biggest users), when people submit, when GPUs are free.](docs/screenshots/analytics-gpu.png) |
 
 The CPU view of Analytics asks the same questions of whole nodes:
 [screenshot](docs/screenshots/analytics-cpu.png). User names are masked in all

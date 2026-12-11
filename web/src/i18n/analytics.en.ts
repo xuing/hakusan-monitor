@@ -176,6 +176,12 @@ export const analyticsEn = {
   "an.qt.waiting": "People waiting at the same time",
   "an.qt.wait": "Wait before a job started (median)",
   "an.qt.long": "Share of {unitH} taken by runs longer than {d} days",
+  "an.qt.topTitle": "Share of {unitH} used by the {k} biggest users",
+  "an.qt.topAll": "all their runs",
+  "an.qt.topLong": "their runs longer than {d} days",
+  "an.qt.topFinding": "In those {n} weeks, the {k} biggest users of each week used {top} of that week's {unitH} on average.",
+  "an.qt.topFindingLong": "In those {n} weeks, the {k} biggest users of each week used {top} of that week's {unitH} on average; their runs longer than {d} days alone used {long} on average.",
+  "an.qt.topHint": "The {k} biggest users are ranked anew each week by what they used that week, so they are not a fixed group, and nobody is named. A week in which fewer than {t} users had a job running shows no share. Both lines are shares of everything used that week. A week whose long-run part is not known yet is not drawn.",
 
   "an.conc.title": "Usage concentration",
   "an.conc.hint": "The {u} users who used {unitN} in the last {n} days, ranked by {unitH} and grouped. Top bar: share of users. Bottom bar: share of {unitH}. Each band joins a group.",

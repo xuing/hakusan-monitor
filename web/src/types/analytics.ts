@@ -115,6 +115,13 @@ export interface AnalyticsView {
       /** share of resource-hours from runs longer than long_run; null while a run of unknown final length covers the week */
       long_share: Record<string, (number | null)[]>;
       long_run: number;
+      /** share of the view's resource-hours used by the `top_users` users who used most that week;
+       *  null below twice that many users. Absent from a payload an older server computed. */
+      top_share?: (number | null)[];
+      /** the part of it from those users' runs longer than long_run, as a share of the same total;
+       *  null while a run of unknown final length covers the week */
+      top_long?: (number | null)[];
+      top_users?: number;
     };
   };
 }

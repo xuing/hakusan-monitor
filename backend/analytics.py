@@ -39,6 +39,7 @@ MIN_PARTITION_USERS = 3     # a partition row needs this many users in the windo
 MIN_CELL_USERS = 5          # a limit-vs-start bar needs this many users
 UTIL_WEEKS = 13             # KPI: mean weekly occupancy over the last 13 full weeks
 LONG_RUN = RUNTIME_BOUNDS[-1]   # a "long run" is past the runtime card's last bound (3 days)
+TOP_USERS = 5               # the weekly "biggest users" group; a week needs twice as many users to show it
 ACTIVE = ACTIVE_STATES
 UNSETTLED = ACTIVE + ("STALE",)   # STALE: sacct never closed the record (job_history._settle)
 FAILED = ("FAILED", "NODE_FAIL", "BOOT_FAIL", "DEADLINE")
@@ -185,7 +186,8 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
     if not first_ts:
         return {"since": None, "weeks": [], "partial": False, "util": {}, "users": {},
                 "first_seen": {}, "outages": [],
-                "queue": {"waiting": {}, "waiting_kind": {}, "wait_p50": {}, "long_share": {}}}
+                "queue": {"waiting": {}, "waiting_kind": {}, "wait_p50": {}, "long_share": {},
+                          "top_share": {}, "top_long": {}}}
     week_starts = []
     d0 = clock.parts(first_ts)[0]
     monday = d0 - timedelta(days=d0.weekday())
@@ -205,6 +207,9 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
     long_hours = defaultdict(lambda: defaultdict(float))            # pool -> week index -> unit·h of long runs
     open_weeks = defaultdict(set)                                   # pool -> weeks a run of unknown final length touches
     week_runners = defaultdict(lambda: defaultdict(set))            # pool -> week index -> users with a run in it
+    user_secs = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))    # kind -> week index -> user -> unit·seconds
+    user_long = defaultdict(lambda: defaultdict(lambda: defaultdict(int)))    # the same, long runs only
+    open_kind = defaultdict(set)                                    # kind -> weeks a run of unknown final length touches
     array_first = {}                                                # (kind, user, array) -> (start, id, pool, week, wait) of its earliest-started task
     for user, partition, submit, start, end, cpus, gpus, eligible, state, arr, jid in history_rows:
         if start:
@@ -255,12 +260,16 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
             nxt = week_starts[wi + 1] if wi + 1 < n_weeks else now
             seg_end = min(t1, nxt)
             if seg_end > t:
-                unit_hours[pid][wi] += units * (seg_end - t) / 3600
+                h = units * (seg_end - t) / 3600
+                unit_hours[pid][wi] += h
                 week_runners[pid][wi].add(user)
+                user_secs[kind][wi][user] += units * (seg_end - t)
                 if is_long:
-                    long_hours[pid][wi] += units * (seg_end - t) / 3600
+                    long_hours[pid][wi] += h
+                    user_long[kind][wi][user] += units * (seg_end - t)
                 elif undecided:
                     open_weeks[pid].add(wi)
+                    open_kind[kind].add(wi)
             t = seg_end
             wi += 1
 
@@ -278,13 +287,17 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
         start_waits[pid][wi][user].append(waited)
 
     spans = [(week_starts[wi + 1] if wi + 1 < n_weeks else now) - ws for wi, ws in enumerate(week_starts)]
-    queue = {"waiting": {}, "waiting_kind": {}, "wait_p50": {}, "long_share": {}}
+    queue = {"waiting": {}, "waiting_kind": {}, "wait_p50": {}, "long_share": {}, "top_share": {}, "top_long": {}}
     for (scope, key), per_user in queued.items():
         series = _waiting_users(per_user, week_starts, spans, now)
         queue["waiting" if scope == "pool" else "waiting_kind"][key] = series
     nobody = [0.0 if span > 0 else None for span in spans]      # a week of no length yet has no mean
     for kind in {p["kind"] for p in pools.values()}:
         queue["waiting_kind"].setdefault(kind, nobody)
+        tops = [_top_users(user_secs[kind].get(wi), user_long[kind].get(wi), wi in open_kind[kind])
+                for wi in range(n_weeks)]
+        queue["top_share"][kind] = [share for share, _ in tops]
+        queue["top_long"][kind] = [long for _, long in tops]
     for pid in pools:
         queue["waiting"].setdefault(pid, nobody)
         queue["wait_p50"][pid] = [_user_median(start_waits[pid].get(wi)) for wi in range(n_weeks)]
@@ -341,6 +354,26 @@ def _waiting_users(per_user, week_starts, spans, now):
                 a, b = a2, b2
         add(a, b)
     return [round(seconds[wi] / spans[wi], 2) if spans[wi] > 0 else None for wi in range(n_weeks)]
+
+
+def _top_users(used, long, undecided):
+    """One week of a view: (share of its resource-hours used by the TOP_USERS
+    users who used most, share used by those users' long runs alone). Both are
+    shares of every user's usage. No share for a week with fewer than twice
+    TOP_USERS users; no long-run share while a run of unknown final length
+    covers the week.
+
+    `used` and `long` are {user: unit-seconds}, whole numbers: their sums do
+    not depend on the order the jobs were read in, so two users with the same
+    usage tie exactly and the tie goes by the user key."""
+    if not used or len(used) < 2 * TOP_USERS:
+        return None, None
+    total = sum(used.values())
+    top = sorted(used, key=lambda u: (-used[u], u))[:TOP_USERS]
+    share = round(sum(used[u] for u in top) / total, 4)
+    if undecided:
+        return share, None
+    return share, round(sum((long or {}).get(u, 0) for u in top) / total, 4)
 
 
 def _user_median(per_user):
@@ -657,6 +690,9 @@ def _kind(kind, kind_pools, rows, history, free_rows, ctx, clock, now, window_da
             "wait_p50": {pid: q["wait_p50"].get(pid, []) for pid in pool_ids},
             "long_share": {pid: q["long_share"].get(pid, []) for pid in pool_ids},
             "long_run": LONG_RUN,
+            "top_share": q["top_share"].get(kind, []),
+            "top_long": q["top_long"].get(kind, []),
+            "top_users": TOP_USERS,
         },
         "users": history["users"].get(kind, [0] * len(weeks)),
         "new_users": [{"month": m, "users": n} for m, n in sorted(months.items())],

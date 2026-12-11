@@ -370,5 +370,92 @@ class QueueTrendTests(unittest.TestCase):
         old = job(user="a", submit=WEEK, start=WEEK, state="RUNNING")                   # 7.5 days so far
         self.assertEqual(queue(others + [old])["long_share"]["a40"], [round(168 / 172, 4), 0.75])
 
+class TopUsersTests(unittest.TestCase):
+    """The weekly share of a view's resource-hours used by its 5 biggest users."""
+
+    def week(self, rows, kind="gpu", **over):
+        q = queue(rows, kind=kind, **over)
+        return q["top_share"][0], q["top_long"][0]
+
+    def test_the_five_who_used_most_and_their_long_runs(self):
+        # a: 2 GPUs for 96 h (a long run, 192 GPU·h); b-e: 2 GPUs for 60 h (120 each); f-j: 1 h each
+        rows = [ran("a", WEEK, elapsed=96 * H, gpus=2)] + [ran(u, WEEK, elapsed=60 * H, gpus=2) for u in "bcde"]
+        rows += [ran(u, WEEK, elapsed=H) for u in "fghij"]
+        self.assertEqual(self.week(rows), (round(672 / 677, 4), round(192 / 677, 4)))
+        self.assertEqual(queue(rows)["top_users"], 5)
+
+    def test_a_long_run_of_someone_outside_the_five_is_not_theirs(self):
+        # f's 96 h on 1 GPU is a long run, but five others each used 120 GPU·h in short runs
+        rows = [ran(u, WEEK, elapsed=60 * H, gpus=2) for u in "abcde"] + [ran("f", WEEK, elapsed=96 * H)]
+        rows += [ran(u, WEEK, elapsed=H) for u in "ghij"]
+        self.assertEqual(self.week(rows), (round(600 / 700, 4), 0.0))
+
+    def test_a_user_is_ranked_by_all_pools_of_the_view_and_all_their_jobs(self):
+        # a: 30 h on A40 + 30 h on A100 in two jobs; b-e: 50 h each; f-j: 55 h each. a is in the five only as one person
+        rows = [ran("a", WEEK, elapsed=30 * H), ran("a", WEEK, elapsed=30 * H, partition="GPU-1A")]
+        rows += [ran(u, WEEK, elapsed=50 * H) for u in "bcde"] + [ran(u, WEEK, elapsed=55 * H) for u in "fghij"]
+        self.assertEqual(self.week(rows)[0], round((60 + 4 * 55) / (60 + 200 + 275), 4))
+        # CPU jobs of the same people do not enter the GPU view
+        rows += [ran("b", WEEK, elapsed=100 * H, partition="DEF", gpus=0, cpus=64)]
+        self.assertEqual(self.week(rows)[0], round((60 + 4 * 55) / (60 + 200 + 275), 4))
+
+    def test_a_week_with_fewer_than_ten_users_shows_no_share(self):
+        rows = [ran(u, WEEK, elapsed=H) for u in "abcdefghi"]
+        self.assertEqual(self.week(rows), (None, None))
+        self.assertEqual(self.week(rows + [ran("j", WEEK, elapsed=H)]), (0.5, 0.0))
+
+    def test_a_young_running_job_leaves_the_long_part_open_but_not_the_share(self):
+        rows = [ran(u, t, elapsed=10 * H) for u in "abcdefghij" for t in (WEEK, NOW - 11 * H)]
+        young = job(user="a", submit=NOW - 86400, start=NOW - 86400, state="RUNNING")   # 1 day so far, over both weeks
+        q = queue(rows + [young])
+        self.assertEqual(q["top_long"], [None, None])
+        self.assertEqual(q["top_share"], [round((22 + 40) / 112, 4), round((22 + 40) / 112, 4)])
+
+    def test_equal_usage_ranks_the_same_whatever_order_the_jobs_come_in(self):
+        # b-e: 120 GPU·h each. a: 96 GPU·h in one long run. f: 96 GPU·h in three short runs whose float sum
+        # depends on their order. a and f tie for the fifth place: it goes to a, with a's long run
+        base = [ran(u, WEEK, elapsed=60 * H, gpus=2) for u in "bcde"] + [ran("a", WEEK, elapsed=96 * H)]
+        base += [ran(u, WEEK, elapsed=H) for u in "ghij"]
+        for order in itertools.permutations((1, 245600, 99999)):
+            rows = base + [ran("f", WEEK, elapsed=s) for s in order]
+            self.assertEqual(self.week(rows), (round(576 / 676, 4), round(96 / 676, 4)), order)
+            self.assertEqual(self.week(rows[::-1]), (round(576 / 676, 4), round(96 / 676, 4)), order)
+
+    def test_every_long_run_of_one_of_the_five_counts(self):
+        # a: two 80 h runs; b-j: 1 h each. Both of a's runs are long
+        rows = [ran("a", WEEK, elapsed=80 * H), ran("a", WEEK + H, elapsed=80 * H)] + [ran(u, WEEK, elapsed=H) for u in "bcdefghij"]
+        self.assertEqual(self.week(rows), (round(164 / 169, 4), round(160 / 169, 4)))
+
+    def test_a_run_of_exactly_3_days_is_not_a_long_run(self):
+        rows = [ran("a", WEEK, elapsed=72 * H)] + [ran(u, WEEK, elapsed=H) for u in "bcdefghij"]
+        self.assertEqual(self.week(rows), (round(76 / 81, 4), 0.0))
+        self.assertEqual(queue(rows)["long_share"]["a40"][0], 0.0)
+        rows[0] = ran("a", WEEK, elapsed=72 * H + 1)
+        self.assertEqual(self.week(rows)[1], round((72 * H + 1) / (72 * H + 1 + 9 * H), 4))
+
+    def test_the_cpu_view_ranks_by_core_hours(self):
+        # a: 6 cores for 10 h; b-j: 1 core for 10 h. The five are a and four of the others
+        rows = [ran("a", WEEK, elapsed=10 * H, partition="DEF", gpus=0, cpus=6)]
+        rows += [ran(u, WEEK, elapsed=10 * H, partition="DEF", gpus=0, cpus=1) for u in "bcdefghij"]
+        self.assertEqual(self.week(rows, kind="cpu"), (round(100 / 150, 4), 0.0))
+        self.assertEqual(self.week(rows), (None, None))                # no GPU job: nothing in the GPU view
+
+    def test_an_earlier_run_of_a_requeued_job_counts_for_its_user(self):
+        # ten users, 10 GPU·h each; before a requeue a's job had already run 50 h on 2 GPUs
+        rows = [ran(u, WEEK + 60 * H, elapsed=10 * H) for u in "abcdefghij"]
+        col = {k: i for i, k in enumerate(JOB_COLUMNS)}
+        history = [(r[col["user"]], r[col["partition"]], r[col["submit"]], r[col["start"]],
+                    r[col["end"]], r[col["cpus"]], r[col["gpus"]], r[col["eligible"]], r[col["state"]],
+                    None, r[col["id"]]) for r in rows]
+        # as store.iter_job_history yields a job_attempts row: no eligible time, state or array
+        history.append(("a", "GPU-1", WEEK, WEEK, WEEK + 50 * H, 8, 2, None, None, None, rows[0][col["id"]]))
+        q = an.compute(rows, history, [], {**CTX, "history_since": WEEK})["gpu"]["weekly"]["queue"]
+        self.assertEqual((q["top_share"][0], q["top_long"][0]), (round(150 / 200, 4), 0.0))
+        # an earlier run of more than 3 days is a long run of that user
+        history[-1] = ("a", "GPU-1", WEEK, WEEK, WEEK + 80 * H, 8, 1, None, None, None, rows[0][col["id"]])
+        q = an.compute(rows, history, [], {**CTX, "history_since": WEEK})["gpu"]["weekly"]["queue"]
+        self.assertEqual((q["top_share"][0], q["top_long"][0]), (round(130 / 180, 4), round(80 / 180, 4)))
+
+
 if __name__ == "__main__":
     unittest.main()

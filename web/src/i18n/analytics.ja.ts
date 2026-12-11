@@ -176,6 +176,12 @@ export const analyticsJa: Record<AnalyticsKey, string> = {
   "an.qt.waiting": "同時に待っている人数",
   "an.qt.wait": "ジョブ開始までの待ち時間（中央値）",
   "an.qt.long": "{d} 日を超えて実行したジョブが占める {unitH} の割合",
+  "an.qt.topTitle": "利用量上位 {k} 人が占める {unitH} の割合",
+  "an.qt.topAll": "上位ユーザーの全ジョブ",
+  "an.qt.topLong": "うち {d} 日を超えて実行したジョブ",
+  "an.qt.topFinding": "この {n} 週間、各週の利用量上位 {k} 人は、その週の {unitH} の平均 {top} を使いました。",
+  "an.qt.topFindingLong": "この {n} 週間、各週の利用量上位 {k} 人は、その週の {unitH} の平均 {top} を使い、{d} 日を超えて実行したジョブだけで平均 {long} を占めました。",
+  "an.qt.topHint": "上位 {k} 人は週ごとにその週の利用量で決め直すため、同じ顔ぶれとは限らず、誰であるかも表示しません。その週にジョブを実行していたユーザーが {t} 人未満の場合は表示しません。2 本の線はどちらもその週の全利用量に対する割合です。長時間ジョブの分がまだ分からない週は描きません。",
 
   "an.conc.title": "利用の集中度",
   "an.conc.hint": "直近 {n} 日に {unitN} を使った {u} 人を {unitH} の多い順に並べてグループ化。上の帯は人数の割合、下の帯は {unitH} の割合で、色の帯が同じグループをつなぎます。",

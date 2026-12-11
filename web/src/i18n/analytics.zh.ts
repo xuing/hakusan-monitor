@@ -176,6 +176,12 @@ export const analyticsZh: Record<AnalyticsKey, string> = {
   "an.qt.waiting": "同时在排队的人数",
   "an.qt.wait": "作业开始前等了多久（中位数）",
   "an.qt.long": "运行超过 {d} 天的作业占 {unitH} 的比例",
+  "an.qt.topTitle": "用得最多的 {k} 人占 {unitH} 的比例",
+  "an.qt.topAll": "他们的全部作业",
+  "an.qt.topLong": "其中运行超过 {d} 天的作业",
+  "an.qt.topFinding": "这 {n} 周里，每周用得最多的 {k} 人平均占当周 {top} 的 {unitH}。",
+  "an.qt.topFindingLong": "这 {n} 周里，每周用得最多的 {k} 人平均占当周 {top} 的 {unitH}，单是他们运行超过 {d} 天的作业就平均占 {long}。",
+  "an.qt.topHint": "“用得最多的 {k} 人”每周按当周用量重新排，不是固定的一批人，也不显示是谁。当周有作业在运行的用户少于 {t} 位时不显示。两条线的分母都是当周全部用量。长作业那部分还不知道的周不画。",
 
   "an.conc.title": "用量集中度",
   "an.conc.hint": "把近 {n} 天用过 {unitN} 的 {u} 位用户按 {unitH} 从多到少排序后分组。上条为人数占比，下条为 {unitH} 占比，色带连接同一组。",

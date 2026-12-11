@@ -9,6 +9,8 @@ import {
   queueFinding,
   segments,
   spacedTicks,
+  topUsersFinding,
+  topUsersSeries,
   tUnit,
   unitHours,
   unitWord,
@@ -18,11 +20,18 @@ import type { AnalyticsMeta, AnalyticsView } from "@/types/analytics";
 import { AnCard } from "./parts";
 import { rich } from "./rich";
 
-type Series = { id: string; color: string; values: (number | null)[] };
+type Series = { id: string; color: string; values: (number | null)[]; dash?: boolean };
+
+/** The two lines of the biggest-users panel. They are not pools, so they take
+ *  no pool colour: ink for all their runs, and a lighter, dashed ink for the
+ *  long ones, which are a part of the first. */
+const TOP_ALL = "hsl(var(--foreground))";
+const TOP_LONG = "hsl(var(--muted-foreground))";
 
 /** The queue week by week, one panel per question on the same week axis: how
- *  many people wait, how long a job waited before it started, and how much of
- *  the resource runs of several days hold. */
+ *  many people wait, how long a job waited before it started, how much of the
+ *  resource runs of several days hold, and how much the few biggest users of
+ *  each week use. Users are a rank here, never a name. */
 export function QueueTrend({ view, meta }: { view: AnalyticsView; meta: AnalyticsMeta }) {
   const { t, lang } = useI18n();
   const w = view.weekly;
@@ -38,6 +47,14 @@ export function QueueTrend({ view, meta }: { view: AnalyticsView; meta: Analytic
   const waiting = series(q.waiting);
   const waits = series(q.wait_p50);
   const f = queueFinding(view);
+  const k = q.top_users ?? 0;
+  const tf = f ? topUsersFinding(view, f.weeks) : null;
+  const topNames: Record<string, string> = { all: t("an.qt.topAll"), long: tUnit(t, "an.qt.topLong", { d: days }) };
+  const ts = topUsersSeries(view);
+  const tops: Series[] = ts
+    ? [{ id: "all", color: TOP_ALL, values: ts.all }, { id: "long", color: TOP_LONG, values: ts.long, dash: true }]
+    : [];
+  const pool = (id: string) => poolLabel(t, id);
   // three panels share the card width: a month label that would run into the one before is left out
   const ticks = spacedTicks(monthTicks(w.starts, lang), w.starts.length, 0.18);
   const week = (i: number) => (i === w.starts.length - 1 && w.partial ? t("an.wk.partial") : t("an.wk.week", { date: dayLabel(w.starts[i]) }));
@@ -45,10 +62,18 @@ export function QueueTrend({ view, meta }: { view: AnalyticsView; meta: Analytic
   return (
     <AnCard
       title={t("an.qt.title")}
-      hint={tUnit(t, "an.qt.hint", { m: meta.cellUsers, d: days })}
+      hint={tUnit(t, "an.qt.hint", { m: meta.cellUsers, d: days }) + (tops.length ? ` ${tUnit(t, "an.qt.topHint", { k, t: 2 * k })}` : "")}
       extra={meta.historySince ? t("an.wk.extra", { since: dayLabel(meta.historySince, true) }) : undefined}
       finding={f
-        ? rich(t, "an.qt.finding", { n: f.weeks, recent: people(f.recent), unit: unitWord(t, view), m: f.beforeWeeks, before: people(f.before) })
+        ? (
+          <>
+            {rich(t, "an.qt.finding", { n: f.weeks, recent: people(f.recent), unit: unitWord(t, view), m: f.beforeWeeks, before: people(f.before) })}
+            {tf && " "}
+            {tf && (tf.long == null
+              ? rich(t, "an.qt.topFinding", { n: tf.weeks, k: tf.users, top: pctText(tf.top), unitH: unitHours(t, view) })
+              : rich(t, "an.qt.topFindingLong", { n: tf.weeks, k: tf.users, top: pctText(tf.top), unitH: unitHours(t, view), d: days, long: pctText(tf.long) }))}
+          </>
+        )
         : undefined}
     >
       <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -59,10 +84,13 @@ export function QueueTrend({ view, meta }: { view: AnalyticsView; meta: Analytic
           </span>
         ))}
       </div>
-      <div className="grid gap-x-8 gap-y-6 xl:grid-cols-3">
-        <Panel title={t("an.qt.waiting")} series={waiting} max={niceMax(top(waiting))} text={people} end={count} axis={(v) => String(v)} ticks={ticks} week={week} poolName={(id) => poolLabel(t, id)} />
-        <Panel title={t("an.qt.wait")} series={waits} max={niceDuration(top(waits))} text={(v) => waitText(t, v)} axis={(v) => (v === 0 ? "0" : waitText(t, v))} ticks={ticks} week={week} poolName={(id) => poolLabel(t, id)} />
-        <Panel title={tUnit(t, "an.qt.long", { d: days, unitH: unitHours(t, view) })} series={series(q.long_share)} max={1} text={pctText} ticks={ticks} week={week} poolName={(id) => poolLabel(t, id)} />
+      <div className={tops.length ? "grid gap-x-8 gap-y-5 xl:grid-cols-2 min-[110rem]:grid-cols-4" : "grid gap-x-8 gap-y-5 xl:grid-cols-3"}>
+        <Panel title={t("an.qt.waiting")} series={waiting} max={niceMax(top(waiting))} text={people} end={count} axis={(v) => String(v)} ticks={ticks} week={week} name={pool} />
+        <Panel title={t("an.qt.wait")} series={waits} max={niceDuration(top(waits))} text={(v) => waitText(t, v)} axis={(v) => (v === 0 ? "0" : waitText(t, v))} ticks={ticks} week={week} name={pool} />
+        <Panel title={tUnit(t, "an.qt.long", { d: days, unitH: unitHours(t, view) })} series={series(q.long_share)} max={1} text={pctText} ticks={ticks} week={week} name={pool} />
+        {tops.length > 0 && (
+          <Panel title={tUnit(t, "an.qt.topTitle", { k, unitH: unitHours(t, view) })} series={tops} max={1} text={pctText} ticks={ticks} week={week} name={(id) => topNames[id]} legend />
+        )}
       </div>
     </AnCard>
   );
@@ -70,8 +98,8 @@ export function QueueTrend({ view, meta }: { view: AnalyticsView; meta: Analytic
 
 /** One weekly line chart: a line per pool from 0 to `max`, the last value of
  *  each line written beside the chart behind a dot in the line's colour. A pool whose every value is 0 is not drawn on
- *  the axis; it is named under the chart with its 0. */
-function Panel({ title, series, max, text, end, axis, ticks, week, poolName }: {
+ *  the axis; it is named beside the title with its 0. */
+function Panel({ title, series, max, text, end, axis, ticks, week, name, legend }: {
   title: string;
   series: Series[];
   max: number;
@@ -83,7 +111,10 @@ function Panel({ title, series, max, text, end, axis, ticks, week, poolName }: {
   axis?: (v: number) => string;
   ticks: { i: number; label: string }[];
   week: (i: number) => string;
-  poolName: (id: string) => string;
+  /** what a line stands for: in the hover line, and beside the title */
+  name: (id: string) => string;
+  /** the lines are not the card's pools: name them beside this chart's title */
+  legend?: boolean;
 }) {
   const n = Math.max(0, ...series.map((s) => s.values.length));
   const x = (i: number) => (n > 1 ? (i / (n - 1)) * 100 : 50);
@@ -109,8 +140,27 @@ function Panel({ title, series, max, text, end, axis, ticks, week, poolName }: {
 
   return (
     <div className="flex min-w-0 flex-col justify-end gap-2">
-      <div className="text-[0.8125rem] font-medium leading-snug">{title}</div>
-      <div dir="ltr" className="relative h-[200px]">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
+        <div className="text-[0.8125rem] font-medium leading-snug">{title}</div>
+        {((legend && drawn.length > 0) || flat.length > 0) && (
+          <div className="flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+            {legend && drawn.map((s) => (
+              <span key={s.id} className="inline-flex items-center gap-1.5">
+                <span className="w-4 border-t-2" style={{ borderColor: s.color, borderTopStyle: s.dash ? "dashed" : "solid" }} />
+                {name(s.id)}
+              </span>
+            ))}
+            {/* a line that is 0 in every week would lie on the axis: it is named here with its 0 */}
+            {flat.map((s) => (
+              <span key={s.id} className="inline-flex items-center gap-1">
+                <span className="h-1.5 w-1.5 rounded-full" style={{ background: s.color }} />
+                {name(s.id)} {(end ?? text)(0)}
+              </span>
+            ))}
+          </div>
+        )}
+      </div>
+      <div dir="ltr" className="relative h-[180px]">
         <div className="absolute bottom-[26px] left-12 right-16 top-2">
           {[1, 0.5, 0].map((g) => (
             <div key={g}>
@@ -128,6 +178,7 @@ function Panel({ title, series, max, text, end, axis, ticks, week, poolName }: {
                 fill="none"
                 stroke={s.color}
                 strokeWidth={2}
+                strokeDasharray={s.dash ? "5 4" : undefined}
                 strokeLinejoin="round"
                 strokeLinecap="round"
                 vectorEffect="non-scaling-stroke"
@@ -138,7 +189,7 @@ function Panel({ title, series, max, text, end, axis, ticks, week, poolName }: {
             <div key={`${p.id}-${p.i}`} className="absolute h-1.5 w-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full" style={{ left: `${x(p.i)}%`, top: `${y(p.v)}%`, background: p.color }} />
           ))}
           {ends.map((e, k) => (
-            <span key={e.id} className="tnum absolute inline-flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap text-xs" style={{ left: "calc(100% + 6px)", top: `${tops[k]}%` }} title={poolName(e.id)}>
+            <span key={e.id} className="tnum absolute inline-flex -translate-y-1/2 items-center gap-1.5 whitespace-nowrap text-xs" style={{ left: "calc(100% + 6px)", top: `${tops[k]}%` }} title={name(e.id)}>
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: e.color }} />
               {(end ?? text)(e.v)}
             </span>
@@ -148,7 +199,7 @@ function Panel({ title, series, max, text, end, axis, ticks, week, poolName }: {
               key={i}
               className="absolute inset-y-0 hover:bg-muted/40"
               style={{ left: `${Math.max(0, x(i) - half)}%`, right: `${Math.max(0, 100 - x(i) - half)}%` }}
-              title={[week(i), ...series.filter((s) => s.values[i] != null).map((s) => `${poolName(s.id)} ${text(s.values[i] as number)}`)].join(" · ")}
+              title={[week(i), ...series.filter((s) => s.values[i] != null).map((s) => `${name(s.id)} ${text(s.values[i] as number)}`)].join(" · ")}
             />
           ))}
           {ticks.map((tick) => (
@@ -157,14 +208,6 @@ function Panel({ title, series, max, text, end, axis, ticks, week, poolName }: {
             </span>
           ))}
         </div>
-      </div>
-      <div className="flex flex-wrap gap-x-3 text-xs leading-4 text-muted-foreground xl:h-4">
-        {flat.map((s) => (
-          <span key={s.id} className="inline-flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full" style={{ background: s.color }} />
-            {poolName(s.id)} {(end ?? text)(0)}
-          </span>
-        ))}
       </div>
     </div>
   );
