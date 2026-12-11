@@ -700,8 +700,15 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.flush()
 
     def _record_visit(self):
-        """Anonymous visit counter: hash(ip|user-agent), never blocks serving."""
+        """Anonymous visit counter: hash(ip|user-agent), never blocks serving.
+
+        A visit is a browser opening a page: the request asks for text/html. A
+        link checker or health probe that fetches "/" with a bare HTTP client
+        (Python urllib sends no Accept at all) is not a visit, whatever its
+        User-Agent says; the name list catches crawlers that do ask for HTML."""
         try:
+            if "text/html" not in self.headers.get("Accept", "").lower():
+                return
             ua = self.headers.get("User-Agent", "")
             if any(m in ua.lower() for m in ("bot", "crawl", "spider", "curl", "wget")):
                 return

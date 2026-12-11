@@ -67,6 +67,34 @@ class ServerBehaviorTests(unittest.TestCase):
         self.assertEqual(status, 405)
         self.assertEqual(body, b"")
 
+    def test_only_a_browser_opening_a_page_is_a_visit(self):
+        visits = []
+
+        class Store:
+            def visitor_id(self, ip, user_agent):
+                return user_agent
+
+            def record_visit(self, visitor, ts):
+                visits.append(visitor)
+
+        engine = _FakeEngine()
+        engine.store = Store()
+        browser = {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) Chrome/140.0",
+                   "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"}
+        with tempfile.TemporaryDirectory() as frontend:
+            with open(os.path.join(frontend, "index.html"), "w") as f:
+                f.write("spa")
+            get = lambda path, headers: self.request("GET", path, frontend=frontend, engine=engine, headers=headers)[0]
+            self.assertEqual(get("/", browser), 200)
+            self.assertEqual(get("/analytics", browser), 200)
+            self.assertEqual(len(visits), 2)
+            # a link checker fetching the page with Python urllib: what it sends, captured from urllib.request
+            self.assertEqual(get("/", {"User-Agent": "Python-urllib/3.14", "Accept-Encoding": "identity"}), 200)
+            # a probe that takes anything, and a crawler that asks for HTML under its own name
+            self.assertEqual(get("/", {"User-Agent": "kube-probe/1.31", "Accept": "*/*"}), 200)
+            self.assertEqual(get("/", {**browser, "User-Agent": "Mozilla/5.0 (compatible; Googlebot/2.1)"}), 200)
+            self.assertEqual(len(visits), 2)
+
     def test_missing_asset_and_robots_do_not_fall_back_to_spa(self):
         with tempfile.TemporaryDirectory() as frontend:
             with open(os.path.join(frontend, "index.html"), "w") as f:
