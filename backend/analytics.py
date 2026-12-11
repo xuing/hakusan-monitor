@@ -8,11 +8,15 @@ exception: they are summed as-is, because there the volume is the point.
 
 Inputs are plain tuples so the module stays independent of SQLite:
   window_rows   jobs submitted in the analysis window, in store.JOB_COLUMNS order
-  history_rows  (user, partition, submit, start, end, cpus, gpus) for every job
+  history_rows  (user, partition, submit, start, end, cpus, gpus, eligible, state, array, id)
+                for every job; array is the array's id for a task of an array
+                with more than one task, else None; eligible, state and array
+                are None for an earlier run of a requeued job
   free_rows     (hour, pool, samples, samples_with_something_free) from pool_hourly
 """
 from __future__ import annotations
 import bisect
+from array import array
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta
 from functools import lru_cache
@@ -34,6 +38,7 @@ CONC_GROUPS = ((1, 1), (2, 5), (6, 10), (11, 20))          # then "everyone else
 MIN_PARTITION_USERS = 3     # a partition row needs this many users in the window
 MIN_CELL_USERS = 5          # a limit-vs-start bar needs this many users
 UTIL_WEEKS = 13             # KPI: mean weekly occupancy over the last 13 full weeks
+LONG_RUN = RUNTIME_BOUNDS[-1]   # a "long run" is past the runtime card's last bound (3 days)
 ACTIVE = ACTIVE_STATES
 UNSETTLED = ACTIVE + ("STALE",)   # STALE: sacct never closed the record (job_history._settle)
 FAILED = ("FAILED", "NODE_FAIL", "BOOT_FAIL", "DEADLINE")
@@ -69,11 +74,16 @@ def weighted_quantile(items, q):
         return None
     per = Counter(u for u, _ in items)
     pairs = sorted((v, 1 / per[u]) for u, v in items)
-    target = q * sum(w for _, w in pairs)
-    acc = 0.0
+    target = q * len(per)
+    # Compensated (Neumaier) sum: a user's 100 000 weights of 1e-5 must add up
+    # to that user's 1, or a quantile that falls exactly between two users
+    # lands on the wrong side.
+    acc = lost = 0.0
     for v, w in pairs:
-        acc += w
-        if acc >= target - 1e-12:
+        t = acc + w
+        lost += (acc - t) + w if acc >= w else (w - t) + acc
+        acc = t
+        if acc + lost >= target - 1e-12:
             return v
     return pairs[-1][0]
 
@@ -174,7 +184,8 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
     time, from the store) fixes the week grid before the pass starts."""
     if not first_ts:
         return {"since": None, "weeks": [], "partial": False, "util": {}, "users": {},
-                "first_seen": {}, "outages": []}
+                "first_seen": {}, "outages": [],
+                "queue": {"waiting": {}, "waiting_kind": {}, "wait_p50": {}, "long_share": {}}}
     week_starts = []
     d0 = clock.parts(first_ts)[0]
     monday = d0 - timedelta(days=d0.weekday())
@@ -188,13 +199,42 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
     first_seen = defaultdict(dict)                           # kind -> user -> first submit
     start_days = set()
     n_weeks = len(week_starts)
-    for user, partition, submit, start, end, cpus, gpus in history_rows:
+    # the queue, week by week
+    queued = defaultdict(lambda: defaultdict(lambda: array("q")))   # ("pool", id) / ("kind", kind) -> user -> from, to, from, to …
+    start_waits = defaultdict(lambda: defaultdict(lambda: defaultdict(lambda: array("q"))))  # pool -> week -> user -> seconds
+    long_hours = defaultdict(lambda: defaultdict(float))            # pool -> week index -> unit·h of long runs
+    open_weeks = defaultdict(set)                                   # pool -> weeks a run of unknown final length touches
+    week_runners = defaultdict(lambda: defaultdict(set))            # pool -> week index -> users with a run in it
+    array_first = {}                                                # (kind, user, array) -> (start, id, pool, week, wait) of its earliest-started task
+    for user, partition, submit, start, end, cpus, gpus, eligible, state, arr, jid in history_rows:
         if start:
             start_days.add(clock.parts(start)[0])
         pid = pool_of(partition)
         if pid not in pools:
             continue
         kind = pools[pid]["kind"]
+        # A job is queued from the time it may run until it starts; one
+        # cancelled while pending, until it was cancelled. A job that never
+        # became eligible (held, or waiting on a dependency) was never queued.
+        # (An earlier run of a requeued job has no state: its wait belongs to
+        # the job's own row.)
+        ready = eligible or (submit if start else None)
+        if state is not None and ready:
+            until = start or (now if state in ACTIVE else end)
+            if until and until > ready:
+                queued["pool", pid][user].extend((ready, until))
+                queued["kind", kind][user].extend((ready, until))
+            wi = bisect.bisect_right(week_starts, start) - 1 if start else -1
+            if wi >= 0:
+                waited = max(0, start - ready)
+                if arr is None:
+                    start_waits[pid][wi][user].append(waited)
+                else:
+                    # as in the per-partition waits of a view: an array is one
+                    # submission, and its earliest-started task stands for it
+                    first = array_first.get((kind, user, arr))
+                    if first is None or (start, jid) < first[:2]:
+                        array_first[kind, user, arr] = (start, jid, pid, wi, waited)
         if submit:
             wi = bisect.bisect_right(week_starts, submit) - 1
             if wi >= 0:
@@ -206,12 +246,21 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
         if not start or units <= 0:
             continue
         t, t1 = start, min(end or now, now)
+        # a run still going is long once it has passed LONG_RUN; before that
+        # nobody knows yet, and the weeks it touches get no long-run share
+        is_long = t1 - start > LONG_RUN
+        undecided = not end and not is_long
         wi = max(0, bisect.bisect_right(week_starts, t) - 1)
         while t < t1 and wi < n_weeks:
             nxt = week_starts[wi + 1] if wi + 1 < n_weeks else now
             seg_end = min(t1, nxt)
             if seg_end > t:
                 unit_hours[pid][wi] += units * (seg_end - t) / 3600
+                week_runners[pid][wi].add(user)
+                if is_long:
+                    long_hours[pid][wi] += units * (seg_end - t) / 3600
+                elif undecided:
+                    open_weeks[pid].add(wi)
             t = seg_end
             wi += 1
 
@@ -224,6 +273,25 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
             series.append(round(min(1.0, unit_hours[pid][wi] / (cap * span / 3600)), 4)
                           if cap and span > 0 else None)
         util[pid] = series
+
+    for (_, user, _), (_, _, pid, wi, waited) in array_first.items():
+        start_waits[pid][wi][user].append(waited)
+
+    spans = [(week_starts[wi + 1] if wi + 1 < n_weeks else now) - ws for wi, ws in enumerate(week_starts)]
+    queue = {"waiting": {}, "waiting_kind": {}, "wait_p50": {}, "long_share": {}}
+    for (scope, key), per_user in queued.items():
+        series = _waiting_users(per_user, week_starts, spans, now)
+        queue["waiting" if scope == "pool" else "waiting_kind"][key] = series
+    nobody = [0.0 if span > 0 else None for span in spans]      # a week of no length yet has no mean
+    for kind in {p["kind"] for p in pools.values()}:
+        queue["waiting_kind"].setdefault(kind, nobody)
+    for pid in pools:
+        queue["waiting"].setdefault(pid, nobody)
+        queue["wait_p50"][pid] = [_user_median(start_waits[pid].get(wi)) for wi in range(n_weeks)]
+        queue["long_share"][pid] = [
+            round(long_hours[pid][wi] / unit_hours[pid][wi], 4)
+            if len(week_runners[pid][wi]) >= MIN_CELL_USERS and wi not in open_weeks[pid] else None
+            for wi in range(n_weeks)]
 
     # days (first job → yesterday) on which no job of any kind started
     outages, run = [], None
@@ -243,7 +311,44 @@ def _history(history_rows, first_ts, pools, pool_of, clock, now):
             "util": util,
             "users": {k: [len(v.get(i, ())) for i in range(len(week_starts))]
                       for k, v in week_users.items()},
-            "first_seen": first_seen, "outages": outages}
+            "first_seen": first_seen, "outages": outages, "queue": queue}
+
+
+def _waiting_users(per_user, week_starts, spans, now):
+    """Mean number of distinct users with a job in the queue, per week: each
+    user's queued intervals are merged, so ten queued jobs are one person
+    waiting, and the merged time is spread over the weeks it covers."""
+    n_weeks = len(week_starts)
+    seconds = [0.0] * n_weeks
+
+    def add(a, b):
+        a, b = max(a, week_starts[0]), min(b, now)
+        wi = bisect.bisect_right(week_starts, a) - 1
+        while a < b and wi < n_weeks:
+            seg_end = min(b, week_starts[wi] + spans[wi])
+            seconds[wi] += seg_end - a
+            a = seg_end
+            wi += 1
+
+    for flat in per_user.values():
+        pairs = sorted(zip(flat[0::2], flat[1::2]))
+        a, b = pairs[0]
+        for a2, b2 in pairs[1:]:
+            if a2 <= b:
+                b = max(b, b2)
+            else:
+                add(a, b)
+                a, b = a2, b2
+        add(a, b)
+    return [round(seconds[wi] / spans[wi], 2) if spans[wi] > 0 else None for wi in range(n_weeks)]
+
+
+def _user_median(per_user):
+    """Median of {user: values} with every user weighing the same; None when
+    fewer than MIN_CELL_USERS users are in it."""
+    if not per_user or len(per_user) < MIN_CELL_USERS:
+        return None
+    return weighted_quantile([(u, v) for u, values in per_user.items() for v in values], 0.5)
 
 
 # --------------------------------------------------------------------------- #
@@ -539,8 +644,20 @@ def _kind(kind, kind_pools, rows, history, free_rows, ctx, clock, now, window_da
                      for ts in history["first_seen"].get(kind, {}).values())
     if history.get("truncated") and months:
         months.pop(min(months))
+    q = history["queue"]
     out["weekly"] = {
         "starts": weeks, "partial": history["partial"], "util": util,
+        # the queue per week: mean number of users waiting (per pool, and
+        # across the pools of this view, where a user waiting in two pools is
+        # one person), the wait of jobs that started that week, and the share
+        # of resource-hours that runs longer than long_run seconds took
+        "queue": {
+            "waiting": {pid: q["waiting"].get(pid, []) for pid in pool_ids},
+            "waiting_all": q["waiting_kind"].get(kind, []),
+            "wait_p50": {pid: q["wait_p50"].get(pid, []) for pid in pool_ids},
+            "long_share": {pid: q["long_share"].get(pid, []) for pid in pool_ids},
+            "long_run": LONG_RUN,
+        },
         "users": history["users"].get(kind, [0] * len(weeks)),
         "new_users": [{"month": m, "users": n} for m, n in sorted(months.items())],
         "util13": {"all": round(num / den, 4) if den else None, "pools": util13,

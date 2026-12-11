@@ -169,6 +169,13 @@ export const analyticsZh: Record<AnalyticsKey, string> = {
   "an.wk.note": "{days} 无作业启动",
   "an.wk.week": "{date} 当周",
   "an.wk.partial": "本周（进行中）",
+  "an.qt.title": "排队趋势",
+  "an.qt.hint": "排队 = 从可以调度到开始运行，或到被取消为止；还没有变成可调度的作业（被 hold、在等依赖）不算排队。一个人同时有多个作业在排队，只算 1 人。等待时间取当周开始运行的作业的中位数：作业数组按最先开始的任务计 1 次，每位用户权重相同。当周开始运行作业的用户少于 {m} 位时不显示等待时间；当周有作业在运行的用户少于 {m} 位时不显示长作业占比。仍在运行、还不满 {d} 天的作业最终多长未知，它经过的周不显示长作业占比。",
+  "an.qt.finding": "最近 {n} 周，平均同时有 {recent}在排队等 {unit}；此前 {m} 周是 {before}。",
+  "an.qt.people": "{n} 人",
+  "an.qt.waiting": "同时在排队的人数",
+  "an.qt.wait": "作业开始前等了多久（中位数）",
+  "an.qt.long": "运行超过 {d} 天的作业占 {unitH} 的比例",
 
   "an.conc.title": "用量集中度",
   "an.conc.hint": "把近 {n} 天用过 {unitN} 的 {u} 位用户按 {unitH} 从多到少排序后分组。上条为人数占比，下条为 {unitH} 占比，色带连接同一组。",

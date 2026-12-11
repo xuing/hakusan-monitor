@@ -103,6 +103,19 @@ export interface AnalyticsView {
     users: number[];
     new_users: { month: string; users: number }[];
     util13: { all: number | null; pools: Record<string, number | null>; weeks: number };
+    /** The queue per week, on the same week grid as `starts`. Absent from a
+     *  payload an older server computed. */
+    queue?: {
+      /** mean number of users with a job queued, per pool */
+      waiting: Record<string, (number | null)[]>;
+      /** the same across the pools of this view: someone queued in two pools is one person */
+      waiting_all: (number | null)[];
+      /** seconds a job waited before it started (per-user median), by the week it started; null below the user threshold */
+      wait_p50: Record<string, (number | null)[]>;
+      /** share of resource-hours from runs longer than long_run; null while a run of unknown final length covers the week */
+      long_share: Record<string, (number | null)[]>;
+      long_run: number;
+    };
   };
 }
 

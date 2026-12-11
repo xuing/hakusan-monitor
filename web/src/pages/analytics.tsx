@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { readHash, writeHash } from "@/lib/hash-params";
 import "@/components/analytics/analytics.css";
 import { AnalyticsKpis } from "@/components/analytics/kpis";
+import { QueueTrend } from "@/components/analytics/queue-card";
 import { InteractiveSessions, JobShapes, LimitAccuracy, LimitVsStart } from "@/components/analytics/request-cards";
 import { FreeHours, SubmitRhythm } from "@/components/analytics/time-cards";
 import {
@@ -81,6 +82,7 @@ export default function AnalyticsPage() {
       // selection state from one view can point into the other's data
       <Fragment key={kind}>
         <AnalyticsKpis view={view} meta={meta} />
+        <QueueTrend view={view} meta={meta} />
         <div className="grid gap-4 xl:grid-cols-2">
           <SubmitRhythm view={view} meta={meta} />
           <FreeHours view={view} />

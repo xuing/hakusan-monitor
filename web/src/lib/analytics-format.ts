@@ -191,6 +191,92 @@ export function recentWeeks<T>(series: T[], partial: boolean, weeks = 13): T[] {
   return full.slice(Math.max(0, full.length - weeks));
 }
 
+/** Mean number of people queued over the last `weeks` complete weeks, and
+ *  over the (up to 13) complete weeks before them; null until there are at
+ *  least `weeks` earlier weeks to compare with, or while one of the weeks
+ *  compared has no value. */
+export function queueFinding(view: AnalyticsView, weeks = 4) {
+  const all = view.weekly.queue?.waiting_all;
+  if (!all) return null;
+  const full = view.weekly.partial ? all.slice(0, -1) : all;
+  const cut = Math.max(0, full.length - weeks);
+  const recent = full.slice(cut);
+  const before = full.slice(Math.max(0, cut - 13), cut);
+  if (recent.length < weeks || before.length < weeks) return null;
+  const mean = (xs: (number | null)[]) => {
+    let sum = 0;
+    for (const v of xs) {
+      if (v == null) return null;
+      sum += v;
+    }
+    return sum / xs.length;
+  };
+  const r = mean(recent);
+  const b = mean(before);
+  if (r == null || b == null) return null;
+  return { recent: r, before: b, weeks: recent.length, beforeWeeks: before.length };
+}
+
+/** The first week of each month on a weekly axis; a week belongs to the month its Thursday is in. */
+export function monthTicks(starts: number[], lang: Lang): { i: number; label: string }[] {
+  const ticks: { i: number; label: string }[] = [];
+  let lastMonth = "";
+  starts.forEach((ts, i) => {
+    const month = dayLabel(ts + 3 * 86400, true).slice(0, 7);
+    if (month !== lastMonth) {
+      ticks.push({ i, label: monthLabel(month, lang) });
+      lastMonth = month;
+    }
+  });
+  return ticks;
+}
+
+/** Axis ticks that fit: from the left, a tick is kept when it is at least
+ *  `minGap` (a fraction of the axis) from the last one kept. */
+export function spacedTicks<T extends { i: number }>(ticks: T[], count: number, minGap: number): T[] {
+  const out: T[] = [];
+  for (const tick of ticks) {
+    const last = out[out.length - 1];
+    if (!last || (tick.i - last.i) / Math.max(1, count - 1) >= minGap) out.push(tick);
+  }
+  return out;
+}
+
+/** Index runs without gaps, so a missing week breaks a line instead of bridging it. */
+export function segments(values: (number | null)[]): number[][] {
+  const out: number[][] = [];
+  let run: number[] = [];
+  values.forEach((v, i) => {
+    if (v == null) {
+      if (run.length) out.push(run);
+      run = [];
+    } else run.push(i);
+  });
+  if (run.length) out.push(run);
+  return out;
+}
+
+/** The top of a count axis: the next 1 / 2 / 3 / 4 / 5 / 6 / 8 × 10ⁿ at or above v. */
+export function niceMax(v: number): number {
+  if (!(v > 0)) return 1;
+  const p = 10 ** Math.floor(Math.log10(v));
+  const top = [1, 2, 3, 4, 5, 6, 8, 10].map((m) => Number((m * p).toPrecision(12))).find((x) => v <= x);
+  return top ?? 10 * p;
+}
+
+const MIN = 60;
+const HOUR = 3600;
+const DAY = 86400;
+const DURATION_TOPS = [
+  MIN, 2 * MIN, 4 * MIN, 10 * MIN, 20 * MIN, 30 * MIN, HOUR, 2 * HOUR, 4 * HOUR, 6 * HOUR, 12 * HOUR,
+  DAY, 2 * DAY, 3 * DAY, 4 * DAY, 6 * DAY, 8 * DAY, 10 * DAY, 14 * DAY,
+];
+
+/** The top of a duration axis in seconds: a round span whose half is round too (4 min, 12 h, 3 d …). */
+export function niceDuration(sec: number): number {
+  return DURATION_TOPS.find((top) => sec <= top) ?? niceMax(sec / DAY) * DAY;
+}
+
 export function usersFinding(view: AnalyticsView) {
   const recent = recentWeeks(view.weekly.users, view.weekly.partial);
   const top = view.weekly.new_users.reduce<{ month: string; users: number } | null>(

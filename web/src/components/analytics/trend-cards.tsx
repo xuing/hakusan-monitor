@@ -7,8 +7,10 @@ import {
   joinList,
   mainPool,
   monthLabel,
+  monthTicks,
   pctText,
   poolColor,
+  segments,
   tUnit,
   unitHours,
   unitNoun,
@@ -116,15 +118,7 @@ export function WeeklyAllocation({ view, meta, className }: { view: AnalyticsVie
   }
   ends.forEach((e, i) => { labelTop[e.id] = tops[i]; });
 
-  const ticks: { i: number; label: string }[] = [];
-  let lastMonth = "";
-  w.starts.forEach((ts, i) => {
-    const month = dayLabel(ts + 3 * 86400, true).slice(0, 7);
-    if (month !== lastMonth) {
-      ticks.push({ i, label: monthLabel(month, lang) });
-      lastMonth = month;
-    }
-  });
+  const ticks = monthTicks(w.starts, lang);
 
   // the week an outage falls in: the last week starting on or before its first day
   const weekDays = w.starts.map((ts) => dayLabel(ts, true));
@@ -233,20 +227,6 @@ export function WeeklyAllocation({ view, meta, className }: { view: AnalyticsVie
   );
 }
 
-/** Index runs without gaps, so a missing week breaks the line instead of bridging it. */
-function segments(values: (number | null)[]): number[][] {
-  const out: number[][] = [];
-  let run: number[] = [];
-  values.forEach((v, i) => {
-    if (v == null) {
-      if (run.length) out.push(run);
-      run = [];
-    } else run.push(i);
-  });
-  if (run.length) out.push(run);
-  return out;
-}
-
 /** How concentrated resource-hours are: users ranked and grouped, ribbons
  *  joining each group's share of people to its share of hours. */
 export function UsageConcentration({ view, meta, className }: { view: AnalyticsView; meta: AnalyticsMeta; className?: string }) {
@@ -335,15 +315,7 @@ export function ActiveUsers({ view, meta, className }: { view: AnalyticsView; me
   const total = w.new_users.reduce((a, m) => a + m.users, 0);
   const newMax = Math.max(1, ...w.new_users.map((m) => m.users));
   const unit = unitWord(t, view);
-  const ticks: { i: number; label: string }[] = [];
-  let lastMonth = "";
-  w.starts.forEach((ts, i) => {
-    const month = dayLabel(ts + 3 * 86400, true).slice(0, 7);
-    if (month !== lastMonth) {
-      ticks.push({ i, label: monthLabel(month, lang) });
-      lastMonth = month;
-    }
-  });
+  const ticks = monthTicks(w.starts, lang);
   return (
     <AnCard
       className={className}

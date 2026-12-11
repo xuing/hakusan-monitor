@@ -332,11 +332,15 @@ class Store:
             f"SELECT {cols} FROM jobs WHERE submit >= ? ORDER BY id", (since,))]
 
     def iter_job_history(self):
-        """Stream (user, partition, submit, start, end, cpus, gpus) over every stored
-        job and every earlier run of a requeued job."""
+        """Stream (user, partition, submit, start, end, cpus, gpus, eligible, state, array, id)
+        over every stored job and every earlier run of a requeued job. `array`
+        is the array's id for a job of an array that has a stored task besides
+        its first (a task whose id is not the array's), else None. An earlier
+        run has no eligible time, state or array of its own: all three are None."""
         c = self._conn()
-        for table in ("jobs", "job_attempts"):
-            cur = c.execute(f'SELECT user,partition,submit,start,"end",cpus,gpus FROM {table}')
+        array = "CASE WHEN array_id IN (SELECT array_id FROM jobs WHERE array_id <> id) THEN array_id END"
+        for table, extra in (("jobs", f"eligible,state,{array}"), ("job_attempts", "NULL,NULL,NULL")):
+            cur = c.execute(f'SELECT user,partition,submit,start,"end",cpus,gpus,{extra},id FROM {table}')
             while True:
                 chunk = cur.fetchmany(20000)
                 if not chunk:

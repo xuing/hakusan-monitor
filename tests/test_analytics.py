@@ -50,14 +50,27 @@ CTX = {
 
 def run(rows, free_rows=(), **over):
     col = {k: i for i, k in enumerate(JOB_COLUMNS)}
+    arrays = {r[col["array_id"]] for r in rows if r[col["array_id"]] != r[col["id"]]}   # as store.iter_job_history
     history = [(r[col["user"]], r[col["partition"]], r[col["submit"]], r[col["start"]],
-                r[col["end"]], r[col["cpus"]], r[col["gpus"]]) for r in rows]
+                r[col["end"]], r[col["cpus"]], r[col["gpus"]], r[col["eligible"]], r[col["state"]],
+                r[col["array_id"]] if r[col["array_id"]] in arrays else None, r[col["id"]]) for r in rows]
     ctx = {**CTX, **over}
     ctx.setdefault("history_since", min(r[col["submit"]] for r in rows))
     return an.compute(rows, history, list(free_rows), ctx)
 
 
 class WeightingTests(unittest.TestCase):
+    def test_one_users_many_equal_jobs_do_not_move_a_median_on_the_boundary(self):
+        # three users at 60 s, three at 3600 s: the lower median is 60 s however many jobs one of them has
+        few = [("q1", 60), ("q2", 60), ("q3", 60), ("s1", 3600), ("s2", 3600), ("s3", 3600)]
+        self.assertEqual(an.weighted_quantile(few, 0.5), 60)
+        self.assertEqual(an.weighted_quantile([("q1", 60)] * 100000 + few[1:], 0.5), 60)
+
+    def test_a_median_just_short_of_the_boundary_stays_short(self):
+        # a: 20000 of 40001 jobs at 0; b: 20002 of 40003. Together 6e-10 under half of the two users: the median is 1
+        items = [("a", 0)] * 20000 + [("a", 1)] * 20001 + [("b", 0)] * 20002 + [("b", 1)] * 20001
+        self.assertEqual(an.weighted_quantile(items, 0.5), 1)
+
     def test_each_user_weighs_the_same_in_waits(self):
         t = NOW - 5 * 86400
         rows = [ran("heavy", t + i, wait=7200) for i in range(10)]
@@ -151,6 +164,15 @@ class HistoryTests(unittest.TestCase):
         self.assertEqual(weekly["util"]["a40"][1], 1.0)
         self.assertEqual(weekly["util13"]["pools"]["a40"], round(12 / 168, 4))
 
+    def test_new_columns_do_not_change_the_week_grid(self):
+        rows = [ran("a", ts(2026, 9, 28), wait=3600)]
+        weekly = run(rows)["gpu"]["weekly"]
+        self.assertEqual(weekly["starts"], [ts(2026, 9, 28), ts(2026, 10, 5)])      # the first job's week, the running week
+        for series in (weekly["queue"]["waiting"]["a40"], weekly["queue"]["waiting_all"],
+                       weekly["queue"]["wait_p50"]["a40"], weekly["queue"]["long_share"]["a40"]):
+            self.assertEqual(len(series), 2)
+        self.assertEqual(weekly["queue"]["long_run"], 3 * 86400)
+
     def test_days_without_any_start_are_outages(self):
         rows = [ran("a", ts(2026, 9, 1, 9)), ran("a", ts(2026, 9, 4, 9))]
         rows += [ran("a", NOW - 3600)]
@@ -189,7 +211,8 @@ class SharesTests(unittest.TestCase):
         attempts = [("a", "GPU-1", t - 7200, t - 3600, 8, 2)]          # 1 h on 2 GPUs before a requeue
         col = {k: i for i, k in enumerate(JOB_COLUMNS)}
         history = [(r[col["user"]], r[col["partition"]], r[col["submit"]], r[col["start"]],
-                    r[col["end"]], r[col["cpus"]], r[col["gpus"]]) for r in rows]
+                    r[col["end"]], r[col["cpus"]], r[col["gpus"]], r[col["eligible"]], r[col["state"]],
+                    None, r[col["id"]]) for r in rows]
         out = an.compute(rows, history, [], {**CTX, "history_since": t - 7200}, attempts)
         self.assertEqual(out["gpu"]["concentration"]["unit_hours"], 3)
         self.assertEqual(out["gpu"]["waits"]["partitions"], [])       # still one job, one user
@@ -228,6 +251,124 @@ class ContextTests(unittest.TestCase):
                          [("a40", 40, 1), ("cpu", 31744, 2)])
         self.assertIsNone(an.wall_minutes("bogus"))
 
+
+WEEK = ts(2026, 9, 28)             # Monday of the last full week before NOW
+H = 3600
+
+
+def queue(rows, kind="gpu", **over):
+    return run(rows, **over)[kind]["weekly"]["queue"]
+
+
+class QueueTrendTests(unittest.TestCase):
+    """The weekly queue series: [the week of 09-28, the running week of 10-05 (12 h so far)]."""
+
+    def test_a_user_with_several_queued_jobs_is_one_person_waiting(self):
+        # a: two jobs queued over the same 84 h (half the week); b: one job for 42 h
+        rows = [ran("a", WEEK, wait=84 * H), ran("a", WEEK + H, wait=83 * H), ran("b", WEEK, wait=42 * H)]
+        q = queue(rows)
+        self.assertEqual(q["waiting"]["a40"], [0.75, 0.0])       # (84 + 42) h of 168 h
+        self.assertEqual(q["waiting_all"], [0.75, 0.0])
+
+    def test_a_pending_job_waits_until_now_across_the_week_boundary(self):
+        rows = [job(user="a", submit=WEEK + 6 * 86400, eligible=WEEK + 6 * 86400, state="PENDING")]   # queued since Sunday 00:00
+        self.assertEqual(queue(rows)["waiting"]["a40"], [round(24 / 168, 2), 1.0])
+
+    def test_a_job_cancelled_while_pending_waited_until_it_was_cancelled(self):
+        rows = [job(user="a", submit=WEEK, eligible=WEEK, end=WEEK + 42 * H, state="CANCELLED")]
+        self.assertEqual(queue(rows)["waiting"]["a40"], [0.25, 0.0])
+
+    def test_the_wait_starts_when_the_job_may_run(self):
+        # held back by --begin for 84 h, then queued for 42 h
+        rows = [job(user="a", submit=WEEK, eligible=WEEK + 84 * H, start=WEEK + 126 * H, elapsed=H)]
+        self.assertEqual(queue(rows)["waiting"]["a40"], [0.25, 0.0])
+
+    def test_a_user_waiting_in_two_pools_is_one_person_in_the_view(self):
+        rows = [ran("a", WEEK, wait=84 * H), ran("a", WEEK, wait=84 * H, partition="GPU-1A")]
+        q = queue(rows)
+        self.assertEqual((q["waiting"]["a40"][0], q["waiting"]["a100"][0], q["waiting_all"][0]), (0.5, 0.5, 0.5))
+
+    def test_a_pool_named_like_its_view_keeps_both_series(self):
+        # the CPU view has a pool whose id is "cpu"; a second CPU pool has another person queued
+        two = {"part_pool": {**CTX["part_pool"], "VM": "vm"},
+               "pools": CTX["pools"] + [{"id": "vm", "kind": "cpu", "label": "vm", "units": 10, "nodes": 1, "down": 0}]}
+        rows = [ran("a", WEEK, wait=84 * H, partition="DEF", gpus=0), ran("b", WEEK, wait=84 * H, partition="VM", gpus=0)]
+        q = queue(rows, kind="cpu", **two)
+        self.assertEqual((q["waiting"]["cpu"][0], q["waiting"]["vm"][0], q["waiting_all"][0]), (0.5, 0.5, 1.0))
+
+    def test_an_array_in_the_other_view_does_not_stand_in_for_this_one(self):
+        # one array with a CPU task that started first and a GPU task that waited 2 h:
+        # in the GPU view the GPU task is the array's first, as on the per-partition card
+        rows = [ran(u, WEEK, wait=2 * H) for u in "abcd"]
+        rows += [ran("e", WEEK, wait=H, id=900, array_id=900, partition="DEF", gpus=0),
+                 ran("e", WEEK, wait=2 * H, id=901, array_id=900)]
+        self.assertEqual(queue(rows)["wait_p50"]["a40"][0], 2 * H)
+        self.assertEqual(run(rows)["gpu"]["waits"]["partitions"][0]["p50"], 2 * H)
+
+    def test_an_earlier_run_of_a_requeued_job_is_not_a_wait(self):
+        rows = [ran("a", WEEK, wait=H)]
+        history = [("a", "GPU-1", WEEK, WEEK + H, WEEK + 2 * H, 8, 1, None, "COMPLETED", None, 7),
+                   ("a", "GPU-1", WEEK - 50 * H, WEEK - 10 * H, WEEK - 5 * H, 8, 1, None, None, None, 7)]   # earlier run
+        out = an.compute(rows, history, [], {**CTX, "history_since": WEEK - 50 * H})
+        waiting = out["gpu"]["weekly"]["queue"]["waiting"]["a40"]
+        self.assertEqual(waiting[-2], round(1 / 168, 2))
+        self.assertEqual(sum(waiting[:-2]), 0)
+
+    def test_start_wait_is_a_per_user_median_and_needs_enough_users(self):
+        rows = [ran(u, WEEK, wait=H) for u in "abcd"]
+        self.assertIsNone(queue(rows)["wait_p50"]["a40"][0])     # four users: below the threshold of 5
+        # a fifth user's 20 quick jobs weigh as one user, not as 20 jobs
+        rows += [ran("e", WEEK, wait=60) for _ in range(20)]
+        self.assertEqual(queue(rows)["wait_p50"]["a40"][0], H)
+
+    def test_a_job_that_never_became_eligible_was_not_queued(self):
+        # held from submission and cancelled 84 h later; another held one is still pending
+        rows = [job(user="a", submit=WEEK, end=WEEK + 84 * H, state="CANCELLED"),
+                job(user="b", submit=WEEK, state="PENDING")]
+        self.assertEqual(queue(rows)["waiting"]["a40"], [0.0, 0.0])
+        # eligible after 42 h, cancelled at 84 h: queued for 42 h
+        rows = [job(user="a", submit=WEEK, eligible=WEEK + 42 * H, end=WEEK + 84 * H, state="CANCELLED")]
+        self.assertEqual(queue(rows)["waiting"]["a40"], [0.25, 0.0])
+
+    def test_an_array_counts_once_by_its_earliest_started_task(self):
+        # two users waited 1 h, two 99 h; e's array of 3 tasks waited 1 h, 50 h and 99 h.
+        # As one submission of 1 h, e puts the median at 1 h; task by task it would be 50 h.
+        rows = [ran(u, WEEK, wait=H) for u in "ab"] + [ran(u, WEEK, wait=99 * H) for u in "cd"]
+        tasks = [ran("e", WEEK, wait=w, id=i, array_id=900) for i, w in ((902, 99 * H), (901, 50 * H), (900, H))]
+        for order in (tasks, tasks[::-1], [tasks[1], tasks[2], tasks[0]]):           # whatever order the rows come in
+            self.assertEqual(queue(rows + order)["wait_p50"]["a40"], [H, None])
+            self.assertEqual(run(rows + order)["gpu"]["waits"]["partitions"][0]["p50"], H)   # the per-partition card agrees
+        rows += tasks
+        # the array's first record is still pending: the task that started stands for the array
+        rows[4:] = [ran("e", WEEK, wait=2 * H, id=901, array_id=900),
+                    job(user="e", submit=WEEK, eligible=WEEK, id=900, array_id=900, state="PENDING")]
+        self.assertEqual(queue(rows)["wait_p50"]["a40"][0], 2 * H)
+
+    def test_a_start_before_the_eligible_time_is_a_wait_of_zero(self):
+        rows = [ran(u, WEEK, wait=H) for u in "ab"]
+        rows += [job(user=u, submit=WEEK, eligible=WEEK + 2 * H, start=WEEK + H, elapsed=H) for u in "cde"]
+        self.assertEqual(queue(rows)["wait_p50"]["a40"][0], 0)                       # five starters, three waited 0
+
+    def test_start_wait_belongs_to_the_week_the_job_started(self):
+        rows = [ran(u, WEEK + 6 * 86400, wait=30 * H) for u in "abcde"]   # Sunday 00:00 -> Monday 06:00
+        self.assertEqual(queue(rows)["wait_p50"]["a40"], [None, 30 * H])
+
+    def test_long_runs_share_of_resource_hours(self):
+        # a: 2 GPUs for 96 h = 192 GPU·h of a long run; four others: 24 GPU·h of short runs
+        rows = [ran("a", WEEK, elapsed=4 * 86400, gpus=2)] + [ran(u, WEEK, elapsed=6 * H) for u in "bcde"]
+        self.assertEqual(queue(rows)["long_share"]["a40"][0], round(192 / 216, 4))
+
+    def test_long_run_share_needs_enough_users(self):
+        rows = [ran("a", WEEK, elapsed=4 * 86400)] + [ran(u, WEEK, elapsed=6 * H) for u in "bcd"]    # four users ran
+        self.assertIsNone(queue(rows)["long_share"]["a40"][0])
+
+    def test_a_running_job_is_long_only_once_it_has_run_that_long(self):
+        # four users with a 1 h run in each of the two weeks, so every week has five users with the fifth below
+        others = [ran(u, t, elapsed=H) for u in "bcde" for t in (WEEK, NOW - 2 * H)]
+        young = job(user="a", submit=NOW - 86400, start=NOW - 86400, state="RUNNING")   # 1 day so far, over both weeks
+        self.assertEqual(queue(others + [young])["long_share"]["a40"], [None, None])
+        old = job(user="a", submit=WEEK, start=WEEK, state="RUNNING")                   # 7.5 days so far
+        self.assertEqual(queue(others + [old])["long_share"]["a40"], [round(168 / 172, 4), 0.75])
 
 if __name__ == "__main__":
     unittest.main()

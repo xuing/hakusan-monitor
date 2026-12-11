@@ -5,9 +5,14 @@ import {
   concentrationFinding,
   hourRange,
   limitStartFinding,
+  niceDuration,
+  niceMax,
   pctText,
+  queueFinding,
   recentWeeks,
+  segments,
   shapeLabels,
+  spacedTicks,
   submitFinding,
   unitSteps,
   usersFinding,
@@ -110,6 +115,49 @@ describe("findings", () => {
       weekly: { users: [24, 48, 64, 40, 20], partial: true, new_users: [{ month: "2026-04", users: 84 }, { month: "2026-05", users: 22 }] },
     } as unknown as AnalyticsView;
     expect(usersFinding(view)).toMatchObject({ min: 24, max: 64, top: { month: "2026-04" } });
+  });
+});
+
+describe("queue trend", () => {
+  const weekly = (waiting_all: (number | null)[], partial = true) =>
+    ({ weekly: { partial, queue: { waiting_all } } }) as unknown as AnalyticsView;
+
+  it("compares the last 4 complete weeks with the weeks before them", () => {
+    // 5 earlier weeks at 10, 4 recent weeks at 30, and the running week
+    const f = queueFinding(weekly([10, 10, 10, 10, 10, 30, 30, 30, 30, 99]));
+    expect(f).toEqual({ recent: 30, before: 10, weeks: 4, beforeWeeks: 5 });
+  });
+
+  it("looks back at most 13 weeks before the recent ones", () => {
+    const f = queueFinding(weekly([...Array(20).fill(100), ...Array(13).fill(10), 30, 30, 30, 30], false));
+    expect(f).toMatchObject({ recent: 30, before: 10, beforeWeeks: 13 });
+  });
+
+  it("says nothing until there are enough weeks to compare, or for an older payload", () => {
+    expect(queueFinding(weekly([10, 10, 10, 30, 30, 30, 30, 99]))).toBeNull();
+    expect(queueFinding({ weekly: { partial: true } } as unknown as AnalyticsView)).toBeNull();
+  });
+
+  it("a week without a value is not replaced by an older one", () => {
+    // the last complete week has no value: the four weeks at 30 before it are not "the last 4 weeks"
+    expect(queueFinding(weekly([10, 10, 10, 10, 30, 30, 30, 30, null], false))).toBeNull();
+    expect(queueFinding(weekly([10, null, 10, 10, 30, 30, 30, 30], false))).toBeNull();
+  });
+
+  it("axis tops are round and at or above the largest value", () => {
+    expect([0, 0.3, 1, 3.4, 23.24, 28.4, 30, 180].map(niceMax)).toEqual([1, 0.3, 1, 4, 30, 30, 30, 200]);
+    expect([27, 182, 3600, 46.4 * 3600, 49 * 3600, 20 * 86400].map(niceDuration))
+      .toEqual([60, 240, 3600, 2 * 86400, 3 * 86400, 20 * 86400]);
+  });
+
+  it("month labels closer than the gap are dropped", () => {
+    const ticks = [0, 2, 7, 11, 15, 20, 24, 29, 33, 38].map((i) => ({ i }));
+    expect(spacedTicks(ticks, 39, 0.18).map((t) => t.i)).toEqual([0, 7, 15, 24, 33]);
+    expect(spacedTicks(ticks, 39, 0)).toEqual(ticks);
+  });
+
+  it("a missing week breaks a line", () => {
+    expect(segments([1, 2, null, 3, null, null, 4, 5])).toEqual([[0, 1], [3], [6, 7]]);
   });
 });
 

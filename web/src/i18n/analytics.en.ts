@@ -169,6 +169,13 @@ export const analyticsEn = {
   "an.wk.note": "{days}: no job started",
   "an.wk.week": "Week of {date}",
   "an.wk.partial": "This week so far",
+  "an.qt.title": "Queue, week by week",
+  "an.qt.hint": "A job is queued from the time it may run until it starts, or until it is cancelled; a job that has not become eligible to run (held, or waiting on a dependency) is not queued. A person with several queued jobs counts once. The wait is the median over the jobs that started that week: an array counts once, by its first task to start, and each user weighs the same. A week in which fewer than {m} users started a job shows no wait; one in which fewer than {m} users had a job running shows no long-run share. A run still going and under {d} days has no final length yet, so the weeks it covers show no long-run share.",
+  "an.qt.finding": "Over the last {n} weeks, {recent} were waiting for a {unit} at any moment on average; over the {m} weeks before, {before}.",
+  "an.qt.people": "{n} people",
+  "an.qt.waiting": "People waiting at the same time",
+  "an.qt.wait": "Wait before a job started (median)",
+  "an.qt.long": "Share of {unitH} taken by runs longer than {d} days",
 
   "an.conc.title": "Usage concentration",
   "an.conc.hint": "The {u} users who used {unitN} in the last {n} days, ranked by {unitH} and grouped. Top bar: share of users. Bottom bar: share of {unitH}. Each band joins a group.",

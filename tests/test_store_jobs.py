@@ -43,7 +43,13 @@ class StoreJobTests(unittest.TestCase):
         self.assertEqual(row[col["user"]], self.store.user_key("alice"))
         self.assertEqual(self.store.job_stats()["jobs"], 1)
         self.assertEqual(list(self.store.iter_job_history()),
-                         [(self.store.user_key("alice"), "GPU-1", 1000, 1100, 1200, 8, 1)])
+                         [(self.store.user_key("alice"), "GPU-1", 1000, 1100, 1200, 8, 1, None, "COMPLETED", None, 1)])
+
+    def test_history_marks_the_tasks_of_an_array_with_more_than_one_task(self):
+        # job 1 stands alone; 10 and 11 are the two stored tasks of array 10
+        self.store.upsert_jobs([job(), job(id=10, array_id=10), job(id=11, array_id=10)])
+        marks = {row[-1]: row[-2] for row in self.store.iter_job_history()}
+        self.assertEqual(marks, {1: None, 10: 10, 11: 10})
 
     def test_user_key_is_stable_per_installation(self):
         key = self.store.user_key("alice")
