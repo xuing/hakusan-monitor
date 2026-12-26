@@ -229,6 +229,17 @@ Set these in the environment or in `.env`.
 | `GET /llms.txt` | for a program that reads the dashboard for a person: the endpoints above and what each holds, as [llms.txt](https://llmstxt.org/) Markdown with links relative to the file |
 | `POST /api/refresh` | ask for a sample now: 202 when one is started or queued, 429 with `retry_after` within `HM_REFRESH_MIN_INTERVAL` of the last one |
 
+## Agent skill
+
+This repository ships an installable [Agent Skill](https://agentskills.io/) for
+JAIST's Hakusan cluster in [`skills/hakusan/`](skills/hakusan/SKILL.md). It
+covers live availability checks, node pools, `job_submit.lua` defaults and
+pitfalls, interactive vs. batch jobs, login-node rules, and SingularityCE.
+
+```bash
+npx skills add xuing/hakusan-monitor --skill hakusan
+```
+
 ## Data and privacy
 
 - Any Hakusan user can already see everyone's jobs with `squeue` / `sacct`;
@@ -247,6 +258,7 @@ Set these in the environment or in `.env`.
 backend/   server.py · sources.py · normalize.py · site_config.py · store.py ·
            job_history.py · analytics.py · login_nodes.py · lua_policy.py
 sites/     site files (hakusan.json)
+skills/    installable agent skills (hakusan)
 web/       React frontend (see web/README.md)
 tests/     backend unit tests
 scripts/   run.sh, cluster (runs a command on the cluster from ~/Claude/projects/hakusan-monitor/run),
