@@ -1,13 +1,13 @@
-# SingularityCE Containers on Hakusan
+# SingularityCE containers on Hakusan
 
-Runtime on Hakusan: **SingularityCE `4.3.7-noble`** (command `singularity`). Compute nodes do not run Docker directly.
+Runtime on Hakusan: SingularityCE `4.3.7-noble` (`singularity` on `PATH` on current nodes; verify with `command -v singularity` inside the job instead of hardcoding old `module load singularity/3.9.5`). Compute nodes do not run Docker directly.
 
 ## Workflow
 
-1. Allocate a compute node before pulling or converting large images (CPU/memory/IO-heavy; do not run parallel or repeated pulls on login nodes).
-2. Point cache and temp directories away from `$HOME` so large layers do not exceed your home quota.
-3. Convert Docker/OCI images to a local `.sif` file once and run that `.sif` in `sbatch` jobs (reproducible, read-only, avoids repeated registry downloads).
-4. Add `--nv` on GPU jobs and `--bind` for any data directories outside `$HOME`, cwd, and `/tmp`.
+1. Allocate a compute node (`TINY` or `VM-CPU`) before pulling or converting large images. Compute nodes have outbound internet egress; do not run parallel or repeated image builds on login nodes.
+2. Point `SINGULARITY_CACHEDIR` and `SINGULARITY_TMPDIR` at a project or scratch directory so large layers do not bloat `~/.singularity`. Remember `/tmp` is node-local (invisible between login and compute nodes), whereas `$HOME` is shared NFS.
+3. Convert Docker/OCI images to a local `.sif` file once and run that `.sif` in `sbatch` jobs.
+4. Add `--nv` on GPU jobs and `--bind` for directories outside `$HOME`, the current directory, and `/tmp`.
 
 ## Common commands
 
@@ -15,9 +15,9 @@ Runtime on Hakusan: **SingularityCE `4.3.7-noble`** (command `singularity`). Com
 
 ```bash
 salloc -p TINY
+mkdir -p /path/to/project/.singularity/{cache,tmp}
 export SINGULARITY_CACHEDIR=/path/to/project/.singularity/cache
 export SINGULARITY_TMPDIR=/path/to/project/.singularity/tmp
-mkdir -p "$SINGULARITY_CACHEDIR" "$SINGULARITY_TMPDIR"
 
 singularity pull image.sif docker://<image>:<tag>
 exit
@@ -28,16 +28,18 @@ exit
 CPU job:
 
 ```bash
+cd "$SLURM_SUBMIT_DIR"
 singularity exec image.sif python run.py
 ```
 
 GPU job (`--nv` exposes the Slurm-allocated GPU and host driver libraries):
 
 ```bash
+cd "$SLURM_SUBMIT_DIR"
 singularity exec --nv image.sif python train.py
 ```
 
-Run image default entrypoint (`runscript`):
+Run the image's default entrypoint (`%runscript`):
 
 ```bash
 singularity run --nv image.sif
@@ -49,34 +51,44 @@ Interactive shell inside a container (from an allocated compute node):
 singularity shell --nv image.sif
 ```
 
-Bind external data/output directories:
+Bind external data or output directories:
 
 ```bash
 singularity exec --nv --bind /path/to/data:/data image.sif python train.py --data /data
 ```
 
-Isolate host environment and `~/.local` Python packages:
+Isolate host environment variables and `~/.local` Python packages:
 
 ```bash
-singularity exec --nv --cleanenv --no-home --bind "$PWD:/work" --pwd /work image.sif python train.py
-# or lighter isolation (keeps $HOME bound, skips user site-packages):
-PYTHONNOUSERSITE=1 singularity exec --nv --cleanenv image.sif python train.py
+singularity exec --nv --cleanenv --no-home --env PYTHONNOUSERSITE=1 --bind "$PWD:/work" --pwd /work image.sif python train.py
 ```
 
-### Long-lived background service (e.g., Jupyter / API)
+Always pass container variables with `--env KEY=VAL` when using `--cleanenv`. Prefixing `KEY=VAL singularity exec --cleanenv ...` drops `KEY` before the container starts.
 
-Only for images that start a server inside the container. Bind to `127.0.0.1` and access via SSH port forwarding (do not rely on privileged ports or extra network namespaces). Always stop the instance and `scancel` the job when finished.
+### Long-lived background service (Jupyter, API, database)
+
+Bind the service on an unprivileged port (`>=1024`) on the compute node (with authentication/token enabled, because compute nodes share the internal network), then reach it through `hakusan2` with SSH local port forwarding bound to `127.0.0.1` on your laptop:
 
 ```bash
-singularity instance start --nv --bind "$PWD:/work" image.sif svc
-singularity instance list
+# On the compute node (image must define %runscript or %startscript):
+singularity instance run --nv --writable-tmpfs --bind "$PWD:/work" app.sif svc
+singularity instance list --logs
 singularity instance stop svc
 ```
 
+Then forward from your local machine (`NODE=$(squeue -j <job_id> -h -o %N)`):
+
+```bash
+ssh -L 127.0.0.1:8080:<compute_node>:8080 <user>@hakusan2
+```
+
+If the service binds only to `127.0.0.1` inside the compute node, `hakusan2` cannot reach `<compute_node>:8080`; bind to `0.0.0.0` with a token or use SSH jump (`-J`) if your allocation permits SSH to the compute node. Stop the instance and `scancel` the job when finished.
+
 ## Gotchas
 
-- **CUDA compatibility:** `--nv` injects the node's NVIDIA driver. The CUDA runtime inside the image must be supported by the host driver.
-- **Read-only SIF:** Write outputs, checkpoints, and caches to bound directories, never inside the container. Avoid `--writable-tmpfs` for real outputs — it sits in job RAM and vanishes when the job exits.
-- **Default binds:** `$HOME`, the current directory, and `/tmp` are bound automatically. Anything else needs `--bind`.
-- **Host env leakage:** Singularity passes most host environment variables through and mounts `$HOME` by default, so host `pip install --user` packages often break container Python imports unless `--cleanenv` / `--no-home` / `PYTHONNOUSERSITE=1` is used.
-- **Need real Docker or root?** Use JAIST Cloud VM (`https://www.jaist.ac.jp/iscenter/jaist-cloud/vm/`), not Hakusan.
+- **No `--fakeroot`:** Unprivileged nodes lack `/etc/subgid` mappings (`no mapping entry found in /etc/subgid`). Run rootless with writable `--bind` directories (for example, bind a host directory for `PGDATA` or app state).
+- **Host CUDA driver bounds container CUDA:** `--nv` injects the node's NVIDIA driver. If the image requires a newer CUDA version than the node driver supports, GPU init fails (`driver too old`).
+- **Read-only SIF:** Write checkpoints, caches, and outputs to bound host directories. `--writable-tmpfs` lives in job RAM and vanishes on exit; use it only for ephemeral runtime state (such as `/run` or `/var/log`), never outputs.
+- **Default binds:** `$HOME`, the current working directory, and `/tmp` mount automatically. Bind any other path explicitly with `--bind`.
+- **Host env leakage:** Singularity forwards host environment variables and mounts `$HOME` by default, so host `~/.local/lib/python*` packages often shadow container packages. Use `--cleanenv --env PYTHONNOUSERSITE=1` (plus `--no-home` when needed).
+- **Need real Docker or root:** Apply for a JAIST Cloud VM (`https://www.jaist.ac.jp/iscenter/jaist-cloud/vm/`), not Hakusan.
