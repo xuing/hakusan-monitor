@@ -12,7 +12,7 @@ sacctmgr show qos format=Name,MaxTRES,MaxWall,GrpJobs,MaxJobsPU,MaxSubmitPU,MinT
 
 | Pool | Partitions | `DefMemPerCPU` | Node shape | Safe single-node `--mem` ceiling |
 |---|---|---|---|---|
-| `cpu` (`lcpcc`, 123) | `DEF`, `TINY`, `SINGLE`, `SMALL` .. `X2LARGE`, `LONG`, `LONG-L`, `MS_*`, `MatStudio` | `6000 MB` | 256 cores, 1500G | `DEF` 64 cores: `375G`; `SINGLE`: `1500G` |
+| `cpu` (`lcpcc`, 123) | `DEF`, `TINY`, `SINGLE`, `SMALL` .. `X2LARGE`, `LONG`, `LONG-L`, `MS_*`, `MatStudio` | `6000 MB` | 256 cores, 1500G | `TINY` 16 cores: `93G`; `DEF` 64 cores: `375G`; `SINGLE`: `1500G` |
 | `a40` (`spcc-a40g`, 20) | `GPU-1`, `GPU-S`, `GPU-L` | `9845 MB` | 52 cores, 2xA40 48G, 500G | `GPU-1`: `249G`; `GPU-S` / `GPU-L`: `499G` |
 | `a100` (`spcc-a100g`, 10) | `GPU-1A`, `GPU-LA` | `9845 MB` | 52 cores, 2xA100 40G, 500G | `GPU-1A`: `249G`; `GPU-LA`: `499G` |
 | `vm-cpu` (`spcc-cld`, 42) | `VM-CPU` | `14656 MB` | 32 cores, 458G | `458G` |

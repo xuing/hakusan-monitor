@@ -6,9 +6,11 @@ right now, why queued jobs wait, and how the cluster is used over time — in
 日本語, English and 中文. It runs on any Slurm cluster; see
 [Use it on another Slurm cluster](#use-it-on-another-slurm-cluster).
 
-It is read-only and gentle on the login node: one reused SSH connection, compact
-Slurm queries, and nothing is ever submitted or cancelled. The backend is pure
-Python (standard library only); the frontend is a React app the backend serves.
+It is gentle on the login node: one reused SSH connection and compact read-only
+Slurm queries (`sbatch --test-only` submits nothing; only the optional daily
+policy-check timer submits and immediately cancels held probe jobs). The backend
+is pure Python (standard library only); the frontend is a React app the backend
+serves.
 
 > Community tool, not an official JAIST service.
 
@@ -25,11 +27,11 @@ Python (standard library only); the frontend is a React app the backend serves.
 | **Nodes**, **Jobs** | Every node and every job in sortable, filterable tables. |
 | **Slurm guide**, **Containers** | How to submit on Hakusan, and SingularityCE usage (SIF images, Docker conversion, `--nv`). |
 
-Hakusan's 25 partitions are overlapping views of about 7 physical pools (the 16
-CPU partitions all share the same 124 `lcpcc` nodes), so the dashboard leads with
-**pools** and reports free cores and free GPUs per pool. Every limit and default
-it shows is read from the cluster (QoS, partition config, `job_submit.lua`), not
-written into the code.
+Hakusan's 25 partitions are overlapping views of about 7 physical pools (the
+general CPU partitions share 123 `lcpcc` nodes, with `lcpcc-124` reserved for
+`LECTURE`), so the dashboard leads with **pools** and reports free cores and
+free GPUs per pool. Every limit and default it shows is read from the cluster
+(QoS, partition config, `job_submit.lua`), not written into the code.
 
 | Partitions | Analytics |
 |---|---|
@@ -41,17 +43,35 @@ screenshots (`HM_MASK_USERS=1`).
 
 ## Agent Skill
 
-[`skills/hakusan/`](skills/hakusan/SKILL.md) teaches coding agents Hakusan's
-hardware pools, live availability check, `job_submit.lua` defaults, and
+[`skills/hakusan/`](skills/hakusan/SKILL.md) teaches coding agents how to
+connect to Hakusan over SSH, set up a dedicated passwordless SSH key, check live
+pool availability, keep `job_submit.lua` defaults intact, and avoid
 SingularityCE quirks.
+
+Run this on the computer where your coding agent runs (laptop or JAIST Cloud
+VM — not on the login nodes):
 
 ```bash
 npx skills add xuing/hakusan-monitor --skill hakusan
 ```
 
 Pass `-g` to install user-wide across all projects, or `-a <agent>` (e.g.
-`-a claude-code`, `-a codex`, `-a cursor`) to target one agent. Once installed,
-your agent loads the skill automatically whenever you work on Hakusan.
+`-a claude-code`, `-a codex`, `-a cursor`) to target one agent.
+
+**First connection:** join JAIST campus Wi-Fi or JAIST SSL-VPN (`eduroam` counts
+as off-campus), then tell your agent:
+
+```text
+Connect me to Hakusan
+```
+
+The agent asks only for your JAIST username, creates a dedicated key
+(`~/.ssh/id_ed25519_hakusan`), configures both `hakusan1` and `hakusan2` with
+host-key verification and automatic fallback, and opens (or prints) a single
+terminal command where you enter your JAIST password once — never send your
+password to the agent. See
+[`skills/hakusan/references/connect.md`](skills/hakusan/references/connect.md)
+for details and one-line key revocation.
 
 <details>
 <summary><strong>Other ways to install</strong> (without Node.js, Gemini CLI, or custom setup via your agent)</summary>
@@ -59,8 +79,9 @@ your agent loads the skill automatically whenever you work on Hakusan.
 **Manual copy (no Node.js required):**
 
 ```bash
-git clone --depth 1 https://github.com/xuing/hakusan-monitor.git /tmp/hakusan-monitor
-mkdir -p ~/.agents/skills && cp -r /tmp/hakusan-monitor/skills/hakusan ~/.agents/skills/hakusan
+tmp=$(mktemp -d) && git clone --depth 1 https://github.com/xuing/hakusan-monitor.git "$tmp"
+mkdir -p ~/.agents/skills && rm -rf ~/.agents/skills/hakusan && cp -r "$tmp/skills/hakusan" ~/.agents/skills/hakusan
+rm -rf "$tmp"
 # Claude Code reads ~/.claude/skills:
 mkdir -p ~/.claude/skills && ln -sfn ~/.agents/skills/hakusan ~/.claude/skills/hakusan
 ```
@@ -277,9 +298,9 @@ Set these in the environment or in `.env`.
 
 - Any Hakusan user can already see everyone's jobs with `squeue` / `sacct`;
   `HM_MASK_USERS=1` still hides user names on the public page.
-- The job history stores user names only as installation-keyed hashes, and a
-  job's submit line only as its first word (`sbatch`, `salloc`, `srun`) — script
-  names and paths never leave the cluster.
+- The job history stores user names only as installation-keyed hashes, and
+  reduces `sacct`'s submit line to its first word (`sbatch`, `salloc`, `srun`);
+  live queue snapshots still carry Slurm job names and container image names.
 - Analytics needs a cluster whose `PrivateData` setting lets users see all jobs
   (`sacct -a`), as Hakusan's does.
 - `HM_MASK_USERS=1` shortens names to their first two letters (`ab***`); the
