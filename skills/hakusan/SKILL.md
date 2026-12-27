@@ -10,12 +10,12 @@ description: >-
 
 # Hakusan Slurm Guide
 
-Focuses on Hakusan-specific hardware, policies, and pitfalls. For standard Slurm or Singularity usage and latest site policies, check the official docs:
-- Hakusan official page (JAIST login): `https://www.jaist.ac.jp/iscenter/en/mpc/hakusan/`
-- Slurm docs: `https://slurm.schedmd.com/documentation.html`
-- SingularityCE 4.1 docs: `https://docs.sylabs.io/guides/4.1/user-guide/`
+Official docs:
+- Hakusan (JAIST login): `https://www.jaist.ac.jp/iscenter/en/mpc/hakusan/`
+- Slurm: `https://slurm.schedmd.com/documentation.html`
+- SingularityCE 4.1: `https://docs.sylabs.io/guides/4.1/user-guide/`
 
-Local references (open when needed):
+Local references:
 - All 25 partitions, `DefMemPerCPU` caps, and multi-GPU layouts: `references/partitions-and-policy.md`
 - SingularityCE quirks on Hakusan: `references/containers.md`
 

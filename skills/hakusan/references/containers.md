@@ -1,8 +1,6 @@
 # SingularityCE quirks on Hakusan
 
-Compute nodes run SingularityCE 4.1.0, not Docker. For standard `pull`, `exec`, `shell`, `instance`, and `--bind` syntax, see the official SingularityCE 4.1 User Guide (`https://docs.sylabs.io/guides/4.1/user-guide/`).
-
-## Hakusan-specific rules and pitfalls
+Compute nodes run SingularityCE 4.1.0 (not Docker). Official docs: `https://docs.sylabs.io/guides/4.1/user-guide/`
 
 - **Load module on `VM-CPU`:** `singularity` is on default `PATH` on login nodes, but not on `VM-CPU` compute nodes. Run `module load singularity/4.1.0` inside `bash -lc`.
 - **Pull on a compute node with cache off `~/.singularity`:** Run `singularity pull` on `TINY` or `VM-CPU` with `SINGULARITY_CACHEDIR` and `SINGULARITY_TMPDIR` pointed at project scratch or `/tmp/$USER` so shared NFS `$HOME` stays clean.
