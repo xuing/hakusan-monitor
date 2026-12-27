@@ -1,6 +1,6 @@
 # SingularityCE on Hakusan
 
-Compute nodes run SingularityCE 4.1.0 without Docker. Official docs: `https://docs.sylabs.io/guides/4.1/user-guide/`
+Official docs: `https://docs.sylabs.io/guides/4.1/user-guide/`
 
 - `VM-CPU` compute nodes do not have `singularity` on default `PATH`. Run `module load singularity/4.1.0` inside `bash -lc`. Login nodes already have `singularity` on `PATH`.
 - Pull images on `TINY` or `VM-CPU` with `SINGULARITY_CACHEDIR` and `SINGULARITY_TMPDIR` pointed at project scratch or `/tmp/$USER`, not `~/.singularity` on shared NFS.

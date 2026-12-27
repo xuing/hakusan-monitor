@@ -60,6 +60,7 @@ Pass `-N1 -n1 bash -lc "..."` to non-interactive `srun --overlap` commands so Sl
 
 ## Local environment and diagnostics
 
+- Compute nodes run SingularityCE 4.1.0 without Docker. Read `references/containers.md` before pulling or running containers.
 - `$HOME` is shared NFS and `/tmp` is node-local. Ignore `/JOBs` and `/Samples/kagayaki/` from the legacy PBS system.
 - `VM-CPU` ships broken system Python `3.11.0rc1`, so create environments with `uv venv --python-preference only-managed --python 3.11` or `3.12`. For JIT CUDA builds, run `module load cuda/<ver>` inside `bash -lc` and set `CUDA_HOME` from `which nvcc`.
 - `sbatch --test-only` validates flags and QoS, whereas `salloc` has no `--test-only` flag. Both `--test-only` and `squeue --start` report unreliable start times.
