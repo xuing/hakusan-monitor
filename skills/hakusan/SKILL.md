@@ -68,7 +68,7 @@ Keep partition defaults unless you need a different shape; the submit plugin aut
 - **Nodes:** Add `-N 1` on `VM-CPU` or `SMALL`+ to stay on one node (otherwise tasks split across nodes). Never pass `--ntasks-per-node` without `-N`.
 - **Memory:** Omit `--mem` (Slurm gives `cores * DefMemPerCPU` automatically; nominal QoS caps like `256G`/`512G` exceed that and fail, pend forever, or block sibling GPUs). See `references/partitions-and-policy.md` for safe ceilings.
 - **GPUs:** Use `--gres=gpu:N` or `--gpus-per-node=N` only (`--gpus=N` and `--gpus-per-task=N` break with the plugin). On `GPU-S`, pass `-n 2 -c 26 --gres=gpu:2`. Never add `--exclusive` on `GPU-1` or `GPU-1A` (pends forever).
-- **Walltime:** Set a realistic `-t` in `sbatch` (omitting `-t` requests full QoS wall and misses backfill gaps).
+- **Walltime:** Omit `-t` (or leave headroom) when slots are free; set a tighter `-t` on busy queues to fit backfill gaps or cap placeholder jobs.
 
 ## Interactive, batch, and placeholder shell
 
