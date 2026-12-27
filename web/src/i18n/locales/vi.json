@@ -577,7 +577,7 @@
   "altUi.close": "Đóng",
   "agentSkill.button": "Kỹ năng Agent",
   "agentSkill.title": "Kỹ năng Agent {siteName}",
-  "agentSkill.body": "Chạy trong terminal để Claude Code, Cursor hoặc Codex tự kiểm tra nút trống, giữ mặc định và tránh lỗi Slurm trên {siteName}:",
+  "agentSkill.body": "Cài hướng dẫn Slurm {siteName} cho coding agent:",
   "agentSkill.copy": "Sao chép lệnh",
   "agentSkill.docs": "Cách cài khác",
   "table.search": "Tìm kiếm…",

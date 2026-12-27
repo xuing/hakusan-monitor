@@ -610,7 +610,7 @@ export const ja: Record<TranslationKey, string> = {
 
   "agentSkill.title": "{siteName} Agent スキル",
 
-  "agentSkill.body": "ターミナルで実行すると、Claude Code・Cursor・Codex に {siteName} Slurm スキル（空き確認・既定値・注意点）を導入できます：",
+  "agentSkill.body": "コーディングエージェントに {siteName} Slurm ガイドを導入：",
 
   "agentSkill.copy": "コマンドをコピー",
 

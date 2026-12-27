@@ -577,7 +577,7 @@
   "altUi.close": "ပိတ်ရန်",
   "agentSkill.button": "Agent စကေး",
   "agentSkill.title": "{siteName} Agent စကေး",
-  "agentSkill.body": "Claude Code၊ Cursor သို့မဟုတ် Codex က အားလပ်သော node များစစ်ရန်၊ မူရင်းတန်ဖိုးသုံးရန်နှင့် {siteName} Slurm အမှားများရှောင်ရန် terminal တွင် run ပါ:",
+  "agentSkill.body": "သင့် coding agent အတွက် {siteName} Slurm လမ်းညွှန်ကို ထည့်သွင်းပါ:",
   "agentSkill.copy": "အမိန့်ကူးယူရန်",
   "agentSkill.docs": "အခြားထည့်သွင်းနည်းများ",
   "table.search": "ရှာရန်…",

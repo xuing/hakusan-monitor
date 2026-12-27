@@ -577,7 +577,7 @@
   "altUi.close": "Tutup",
   "agentSkill.button": "Kemahiran Agent",
   "agentSkill.title": "Kemahiran Agent {siteName}",
-  "agentSkill.body": "Jalankan di terminal supaya Claude Code, Cursor atau Codex menyemak nod kosong, mengekalkan lalai dan mengelak isu Slurm {siteName}:",
+  "agentSkill.body": "Pasang panduan Slurm {siteName} untuk coding agent anda:",
   "agentSkill.copy": "Salin arahan",
   "agentSkill.docs": "Cara pasang lain",
   "table.search": "Cari…",

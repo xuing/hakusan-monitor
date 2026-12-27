@@ -577,7 +577,7 @@
   "altUi.close": "Isara",
   "agentSkill.button": "Agent Skill",
   "agentSkill.title": "{siteName} Agent Skill",
-  "agentSkill.body": "Patakbuhin sa terminal para suriin ng Claude Code, Cursor, o Codex ang mga bakanteng node, panatilihin ang default, at iwasan ang mga isyu sa {siteName} Slurm:",
+  "agentSkill.body": "I-install ang gabay sa {siteName} Slurm para sa iyong coding agent:",
   "agentSkill.copy": "Kopyahin ang command",
   "agentSkill.docs": "Iba pang paraan",
   "table.search": "Maghanap…",

@@ -577,7 +577,7 @@
   "altUi.close": "ปิด",
   "agentSkill.button": "ทักษะ Agent",
   "agentSkill.title": "ทักษะ Agent สำหรับ {siteName}",
-  "agentSkill.body": "รันในเทอร์มินัลเพื่อให้ Claude Code, Cursor หรือ Codex ตรวจโหนดว่าง ใช้ค่าเริ่มต้น และเลี่ยงปัญหา Slurm บน {siteName}:",
+  "agentSkill.body": "ติดตั้งคู่มือ Slurm ของ {siteName} สำหรับ coding agent:",
   "agentSkill.copy": "คัดลอกคำสั่ง",
   "agentSkill.docs": "วิธีติดตั้งอื่น",
   "table.search": "ค้นหา…",

@@ -611,7 +611,7 @@ export const en = {
 
   "agentSkill.title": "{siteName} Agent Skill",
 
-  "agentSkill.body": "Run in your terminal so Claude Code, Cursor, or Codex checks free nodes, keeps defaults, and avoids {siteName} Slurm pitfalls:",
+  "agentSkill.body": "Install the {siteName} Slurm guide for your coding agent:",
 
   "agentSkill.copy": "Copy command",
 

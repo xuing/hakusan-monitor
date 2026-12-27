@@ -41,11 +41,9 @@ screenshots (`HM_MASK_USERS=1`).
 
 ## Agent Skill
 
-[`skills/hakusan/`](skills/hakusan/SKILL.md) packages a JAIST Hakusan Slurm usage
-guide in the [Agent Skills](https://agentskills.io/) format so coding agents
-(Claude Code, Cursor, Codex, OpenCode, Gemini CLI, Antigravity) check free pools
-before submitting, pick the right partition, keep `job_submit.lua` defaults
-intact, and avoid local Slurm and SingularityCE traps.
+[`skills/hakusan/`](skills/hakusan/SKILL.md) teaches coding agents Hakusan's
+hardware pools, live availability check, `job_submit.lua` defaults, and
+SingularityCE quirks.
 
 ```bash
 npx skills add xuing/hakusan-monitor --skill hakusan

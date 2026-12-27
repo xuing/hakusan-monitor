@@ -577,7 +577,7 @@
   "altUi.close": "關閉",
   "agentSkill.button": "Agent 技能",
   "agentSkill.title": "{siteName} Agent 技能",
-  "agentSkill.body": "在終端機執行即可為 Claude Code、Cursor、Codex 等安裝 {siteName} Slurm 指南（查空閒節點、預設參數與避坑）：",
+  "agentSkill.body": "為程式設計 Agent 安裝 {siteName} Slurm 使用指南：",
   "agentSkill.copy": "複製指令",
   "agentSkill.docs": "其他安裝方式",
   "table.search": "搜尋…",

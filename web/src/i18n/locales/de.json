@@ -577,7 +577,7 @@
   "altUi.close": "Schließen",
   "agentSkill.button": "Agent-Skill",
   "agentSkill.title": "{siteName} Agent-Skill",
-  "agentSkill.body": "Im Terminal ausführen, damit Claude Code, Cursor oder Codex freie Knoten prüfen, Standardwerte behalten und {siteName}-Slurm-Fallen vermeiden:",
+  "agentSkill.body": "{siteName}-Slurm-Leitfaden für Ihren Coding-Agenten installieren:",
   "agentSkill.copy": "Befehl kopieren",
   "agentSkill.docs": "Weitere Installationswege",
   "table.search": "Suchen…",

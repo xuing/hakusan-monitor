@@ -577,7 +577,7 @@
   "altUi.close": "Kapat",
   "agentSkill.button": "Agent Becerisi",
   "agentSkill.title": "{siteName} Agent Becerisi",
-  "agentSkill.body": "Claude Code, Cursor veya Codex'in boş düğümleri kontrol etmesi, varsayılanları koruması ve {siteName} Slurm hatalarından kaçınması için terminalde çalıştırın:",
+  "agentSkill.body": "Kodlama ajanınız için {siteName} Slurm rehberini kurun:",
   "agentSkill.copy": "Komutu kopyala",
   "agentSkill.docs": "Diğer kurulum yolları",
   "table.search": "Ara…",

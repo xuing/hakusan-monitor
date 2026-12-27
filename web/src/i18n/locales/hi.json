@@ -577,7 +577,7 @@
   "altUi.close": "बंद करें",
   "agentSkill.button": "Agent स्किल",
   "agentSkill.title": "{siteName} Agent स्किल",
-  "agentSkill.body": "टर्मिनल में चलाएँ ताकि Claude Code, Cursor या Codex खाली नोड जाँचें, डिफ़ॉल्ट रखें और {siteName} Slurm की गलतियों से बचें:",
+  "agentSkill.body": "अपने कोडिंग एजेंट के लिए {siteName} Slurm गाइड इंस्टॉल करें:",
   "agentSkill.copy": "कमांड कॉपी करें",
   "agentSkill.docs": "अन्य इंस्टॉल तरीके",
   "table.search": "खोजें…",

@@ -577,7 +577,7 @@
   "altUi.close": "닫기",
   "agentSkill.button": "Agent 스킬",
   "agentSkill.title": "{siteName} Agent 스킬",
-  "agentSkill.body": "터미널에서 실행하여 Claude Code, Cursor, Codex에 {siteName} Slurm 스킬(빈 노드 확인, 기본값, 주의사항)을 설치하세요:",
+  "agentSkill.body": "코딩 에이전트용 {siteName} Slurm 가이드 설치:",
   "agentSkill.copy": "명령어 복사",
   "agentSkill.docs": "다른 설치 방법",
   "table.search": "검색…",

@@ -610,7 +610,7 @@ export const zh: Record<TranslationKey, string> = {
 
   "agentSkill.title": "{siteName} Agent 技能",
 
-  "agentSkill.body": "在终端运行即可为 Claude Code、Cursor、Codex 等安装 {siteName} Slurm 指南（查空闲节点、默认参数与避坑）：",
+  "agentSkill.body": "为编程 Agent 安装 {siteName} Slurm 使用指南：",
 
   "agentSkill.copy": "复制命令",
 

@@ -577,7 +577,7 @@
   "altUi.close": "වසන්න",
   "agentSkill.button": "Agent කුසලතාව",
   "agentSkill.title": "{siteName} Agent කුසලතාව",
-  "agentSkill.body": "Claude Code, Cursor හෝ Codex නිදහස් නෝඩ් පරීක්ෂා කර, පෙරනිමි තබාගෙන {siteName} Slurm ගැටලු මඟහරවා ගැනීමට ටර්මිනලයේ ක්‍රියාත්මක කරන්න:",
+  "agentSkill.body": "ඔබේ කේතන ඒජන්ට් සඳහා {siteName} Slurm මාර්ගෝපදේශය ස්ථාපනය කරන්න:",
   "agentSkill.copy": "විධානය පිටපත් කරන්න",
   "agentSkill.docs": "වෙනත් ස්ථාපන ක්‍රම",
   "table.search": "සොයන්න…",

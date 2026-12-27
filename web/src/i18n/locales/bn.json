@@ -577,7 +577,7 @@
   "altUi.close": "বন্ধ করুন",
   "agentSkill.button": "Agent স্কিল",
   "agentSkill.title": "{siteName} Agent স্কিল",
-  "agentSkill.body": "টার্মিনালে চালান যাতে Claude Code, Cursor বা Codex ফাঁকা নোড দেখে, ডিফল্ট রাখে এবং {siteName} Slurm-এর ভুল এড়ায়:",
+  "agentSkill.body": "আপনার কোডিং এজেন্টের জন্য {siteName} Slurm গাইড ইনস্টল করুন:",
   "agentSkill.copy": "কমান্ড কপি করুন",
   "agentSkill.docs": "অন্যান্য ইনস্টল পদ্ধতি",
   "table.search": "খুঁজুন…",

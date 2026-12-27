@@ -577,7 +577,7 @@
   "altUi.close": "إغلاق",
   "agentSkill.button": "مهارة Agent",
   "agentSkill.title": "مهارة Agent لنظام {siteName}",
-  "agentSkill.body": "شغّل الأمر في الطرفية ليتحقق Claude Code أو Cursor أو Codex من العُقد المتاحة ويحافظ على الإعدادات الافتراضية ويتجنب أخطاء Slurm في {siteName}:",
+  "agentSkill.body": "ثبّت دليل Slurm لنظام {siteName} لوكيل البرمجة لديك:",
   "agentSkill.copy": "نسخ الأمر",
   "agentSkill.docs": "طرق تثبيت أخرى",
   "table.search": "بحث…",

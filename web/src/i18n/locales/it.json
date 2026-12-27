@@ -577,7 +577,7 @@
   "altUi.close": "Chiudi",
   "agentSkill.button": "Skill Agent",
   "agentSkill.title": "Skill Agent {siteName}",
-  "agentSkill.body": "Esegui nel terminale affinché Claude Code, Cursor o Codex controllino i nodi liberi, mantengano i valori predefiniti ed evitino errori Slurm su {siteName}:",
+  "agentSkill.body": "Installa la guida Slurm di {siteName} per il tuo coding agent:",
   "agentSkill.copy": "Copia comando",
   "agentSkill.docs": "Altri metodi",
   "table.search": "Cerca…",
