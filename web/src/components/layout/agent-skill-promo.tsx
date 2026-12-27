@@ -6,11 +6,12 @@ import { getSite, SITE_LOADED_EVENT } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
 const SEEN_KEY = "hm_agent_skill_seen";
+const SEEN_VAL = "2";
 let lastAnnouncement = "";
 
 export function hasSeenAgentSkill(): boolean {
   try {
-    return localStorage.getItem(SEEN_KEY) === "1";
+    return localStorage.getItem(SEEN_KEY) === SEEN_VAL;
   } catch {
     return false;
   }
@@ -22,7 +23,7 @@ export function hasUnseenAgentSkill(): boolean {
 
 function markSeen() {
   try {
-    localStorage.setItem(SEEN_KEY, "1");
+    localStorage.setItem(SEEN_KEY, SEEN_VAL);
   } catch {
     /* storage unavailable: popup stays closed until reload */
   }
@@ -116,14 +117,14 @@ export function AgentSkillPromo() {
         onClick={toggle}
         aria-expanded={open}
         aria-haspopup="dialog"
+        aria-label={t("agentSkill.button")}
         title={t("agentSkill.title")}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-2.5 text-xs text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground",
+          "grid h-8 w-8 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground",
           open && "bg-accent/60 text-foreground",
         )}
       >
-        <Bot className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-        <span>{t("agentSkill.button")}</span>
+        <Bot className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
 
       {open && (

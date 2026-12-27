@@ -173,11 +173,11 @@ export function V2Shell() {
             {classicHref && (
               <a
                 href={classicHref}
+                aria-label={v2.switcher.classic}
                 title={v2.switcher.classicTitle}
-                className="hidden h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border bg-card px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground xl:inline-flex"
+                className="hidden h-8 w-8 shrink-0 place-items-center rounded-full border border-border bg-card text-muted-foreground transition-colors hover:border-primary/40 hover:text-foreground sm:grid"
               >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>{v2.switcher.classic}</span>
+                <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </a>
             )}
             <ThemeButton />

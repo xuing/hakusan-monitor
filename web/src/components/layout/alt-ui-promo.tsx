@@ -77,12 +77,11 @@ export function AltUiSwitcher() {
         aria-label={t("altUi.button")}
         title={t("altUi.title")}
         className={cn(
-          "inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-border px-2.5 text-xs text-muted-foreground transition-colors hover:text-foreground",
+          "grid h-8 w-8 shrink-0 place-items-center rounded-full border border-border text-muted-foreground transition-colors hover:text-foreground",
           open && "bg-accent/60 text-foreground",
         )}
       >
-        <Sparkles className="h-3.5 w-3.5 shrink-0" />
-        <span>{t("altUi.button")}</span>
+        <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
       </button>
 
       {open && (
