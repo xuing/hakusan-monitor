@@ -608,15 +608,13 @@ export const ja: Record<TranslationKey, string> = {
 
   "agentSkill.button": "Agent スキル",
 
-  "agentSkill.title": "エージェントに {siteName} を教える",
+  "agentSkill.title": "{siteName} Agent スキル",
 
-  "agentSkill.body": "Claude Code・Cursor・Codex に次の一文を送ると、{siteName} Slurm スキル（空き確認・既定値・注意点）を導入できます：",
+  "agentSkill.body": "ターミナルで実行すると、Claude Code・Cursor・Codex に {siteName} Slurm スキル（空き確認・既定値・注意点）を導入できます：",
 
-  "agentSkill.prompt": "{siteName} Slurm スキルをインストールして。次を実行：{command}",
+  "agentSkill.copy": "コマンドをコピー",
 
-  "agentSkill.copy": "この一文をコピー",
-
-  "agentSkill.docs": "ガイドを見る",
+  "agentSkill.docs": "その他の導入方法",
 
   "table.search": "検索…",
   "table.columns": "列",

@@ -39,29 +39,50 @@ The CPU view of Analytics asks the same questions of whole nodes:
 [screenshot](docs/screenshots/analytics-cpu.png). User names are masked in all
 screenshots (`HM_MASK_USERS=1`).
 
-## Use with AI agents (Agent Skill)
+## Agent Skill
 
 [`skills/hakusan/`](skills/hakusan/SKILL.md) packages a JAIST Hakusan Slurm usage
 guide in the [Agent Skills](https://agentskills.io/) format so coding agents
-(Claude Code, Cursor, Codex, Antigravity, OpenCode, Windsurf) check free pools
+(Claude Code, Cursor, Codex, OpenCode, Gemini CLI, Antigravity) check free pools
 before submitting, pick the right partition, keep `job_submit.lua` defaults
 intact, and avoid local Slurm and SingularityCE traps.
-
-**Paste one sentence into your agent:**
-
-```text
-Install the Hakusan Slurm skill by running: npx skills add xuing/hakusan-monitor --skill hakusan
-```
-
-**Or install from your terminal:**
 
 ```bash
 npx skills add xuing/hakusan-monitor --skill hakusan
 ```
 
-Without Node.js, copy [`skills/hakusan`](skills/hakusan/SKILL.md) to
-`~/.agents/skills/hakusan` (or `~/.claude/skills/hakusan`). Agents reading a
-live Hakusan Monitor instance directly can also start at `/llms.txt`.
+Pass `-g` to install user-wide across all projects, or `-a <agent>` (e.g.
+`-a claude-code`, `-a codex`, `-a cursor`) to target one agent. Once installed,
+your agent loads the skill automatically whenever you work on Hakusan.
+
+<details>
+<summary><strong>Other ways to install</strong> (without Node.js, Gemini CLI, or custom setup via your agent)</summary>
+
+**Manual copy (no Node.js required):**
+
+```bash
+git clone --depth 1 https://github.com/xuing/hakusan-monitor.git /tmp/hakusan-monitor
+mkdir -p ~/.agents/skills && cp -r /tmp/hakusan-monitor/skills/hakusan ~/.agents/skills/hakusan
+# Claude Code reads ~/.claude/skills:
+mkdir -p ~/.claude/skills && ln -sfn ~/.agents/skills/hakusan ~/.claude/skills/hakusan
+```
+
+**Gemini CLI:**
+
+```bash
+gemini skills install https://github.com/xuing/hakusan-monitor.git --path skills/hakusan
+```
+
+**Custom setup via your agent:** if you run a custom harness or want the agent to
+place the files into its own skill directory without `npx`, send it:
+
+```text
+Fetch skills/hakusan from https://github.com/xuing/hakusan-monitor (SKILL.md, references/, and scripts/status.py) and install it into your skills directory.
+```
+
+</details>
+
+Agents reading a live Hakusan Monitor instance directly can also start at `/llms.txt`.
 
 ## How it works
 

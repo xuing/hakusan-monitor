@@ -609,15 +609,13 @@ export const en = {
 
   "agentSkill.button": "Agent Skill",
 
-  "agentSkill.title": "Teach your agent {siteName}",
+  "agentSkill.title": "{siteName} Agent Skill",
 
-  "agentSkill.body": "Send one line to Claude Code, Cursor, or Codex to install the {siteName} Slurm skill (free nodes, defaults, and local quirks):",
+  "agentSkill.body": "Run in your terminal so Claude Code, Cursor, or Codex checks free nodes, keeps defaults, and avoids {siteName} Slurm pitfalls:",
 
-  "agentSkill.prompt": "Install the {siteName} Slurm skill by running: {command}",
+  "agentSkill.copy": "Copy command",
 
-  "agentSkill.copy": "Copy prompt",
-
-  "agentSkill.docs": "Skill docs",
+  "agentSkill.docs": "Other ways to install",
 
   // data tables
   "table.search": "Search…",

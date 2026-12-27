@@ -38,7 +38,7 @@ function useSiteAgentSkill() {
   return getSite().agent_skill ?? null;
 }
 
-function usePromptCopy(promptText: string) {
+function useCommandCopy(commandText: string) {
   const t = useT();
   const [copied, setCopied] = useState(false);
   const [liveMsg, setLiveMsg] = useState("");
@@ -48,8 +48,8 @@ function usePromptCopy(promptText: string) {
     if (timerRef.current) clearTimeout(timerRef.current);
   }, []);
 
-  const copyPrompt = useCallback(async () => {
-    const ok = await copyText(promptText);
+  const copyCommand = useCallback(async () => {
+    const ok = await copyText(commandText);
     if (!ok) return;
     markSeen();
     if (timerRef.current) clearTimeout(timerRef.current);
@@ -62,9 +62,9 @@ function usePromptCopy(promptText: string) {
       setCopied(false);
       setLiveMsg("");
     }, 1800);
-  }, [promptText, t]);
+  }, [commandText, t]);
 
-  return { copied, liveMsg, copyPrompt };
+  return { copied, liveMsg, copyCommand };
 }
 
 export function AgentSkillPromo() {
@@ -73,8 +73,8 @@ export function AgentSkillPromo() {
   const [open, setOpen] = useState(() => !hasSeenAgentSkill());
   const rootRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
-  const promptText = skill ? t("agentSkill.prompt", { command: skill.command }) : "";
-  const { copied, liveMsg, copyPrompt } = usePromptCopy(promptText);
+  const commandText = skill?.command ?? "";
+  const { copied, liveMsg, copyCommand } = useCommandCopy(commandText);
 
   const close = useCallback(() => {
     setOpen(false);
@@ -153,7 +153,7 @@ export function AgentSkillPromo() {
           <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">{t("agentSkill.body")}</p>
 
           <div className="mt-2.5 rounded-md border border-border bg-muted/50 px-2.5 py-2 font-mono text-xs leading-relaxed break-words text-foreground select-all">
-            {promptText}
+            {commandText}
           </div>
 
           <div className="mt-3 flex items-center justify-between gap-2 border-t border-border/70 pt-2.5">
@@ -174,7 +174,7 @@ export function AgentSkillPromo() {
             <span className="inline-flex items-center">
               <button
                 type="button"
-                onClick={() => void copyPrompt()}
+                onClick={() => void copyCommand()}
                 className="inline-flex min-h-6 min-w-6 shrink-0 items-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
               >
                 <CopyIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
@@ -192,8 +192,8 @@ export function AgentSkillPromo() {
 export function AgentSkillMenuCard() {
   const t = useT();
   const skill = useSiteAgentSkill();
-  const promptText = skill ? t("agentSkill.prompt", { command: skill.command }) : "";
-  const { copied, liveMsg, copyPrompt } = usePromptCopy(promptText);
+  const commandText = skill?.command ?? "";
+  const { copied, liveMsg, copyCommand } = useCommandCopy(commandText);
 
   if (!skill) return null;
 
@@ -220,12 +220,12 @@ export function AgentSkillMenuCard() {
         )}
       </div>
       <p className="mt-1.5 font-mono text-xs leading-relaxed break-words text-muted-foreground select-all">
-        {promptText}
+        {commandText}
       </p>
       <div className="mt-2">
         <button
           type="button"
-          onClick={() => void copyPrompt()}
+          onClick={() => void copyCommand()}
           className="inline-flex min-h-6 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-secondary px-2.5 py-1 text-xs font-medium text-foreground transition-colors hover:bg-accent"
         >
           <CopyIcon className="h-3 w-3 shrink-0" aria-hidden="true" />

@@ -8,7 +8,7 @@
   },
   "agent_skill": {
     "command": "npx skills add xuing/hakusan-monitor --skill hakusan",
-    "url": "https://github.com/xuing/hakusan-monitor/tree/main/skills/hakusan"
+    "url": "https://github.com/xuing/hakusan-monitor#agent-skill"
   },
   "job_submit_lua": "/app/slurm/job_submit.lua",
   "pages": {
