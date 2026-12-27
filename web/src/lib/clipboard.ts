@@ -8,6 +8,7 @@ export async function copyText(text: string): Promise<boolean> {
     // Fall back below for non-secure contexts or denied clipboard permissions.
   }
 
+  const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   const textarea = document.createElement("textarea");
   textarea.value = text;
   textarea.setAttribute("readonly", "");
@@ -21,5 +22,6 @@ export async function copyText(text: string): Promise<boolean> {
     return document.execCommand("copy");
   } finally {
     document.body.removeChild(textarea);
+    previousFocus?.focus({ preventScroll: true });
   }
 }

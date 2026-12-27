@@ -6,6 +6,7 @@ import { Sheet, SheetContent, SheetTitle, SheetTrigger } from "@/components/ui/s
 import { useLive } from "@/hooks/live-context";
 import { LANG_META, useI18n, useT } from "@/i18n";
 import { FILTERED_PATHS, NAV } from "@/lib/nav";
+import { AgentSkillMenuCard, AgentSkillPromo } from "./agent-skill-promo";
 import { AltUiMenuLink, AltUiSwitcher } from "./alt-ui-promo";
 import { LangSwitcher } from "./lang-switcher";
 import { LiveIndicator } from "./live-indicator";
@@ -58,6 +59,7 @@ export function Topbar() {
                 <SidebarNav onNavigate={() => setMenuOpen(false)} />
               </div>
               <AltUiMenuLink />
+              <AgentSkillMenuCard />
             </div>
           </SheetContent>
         </Sheet>
@@ -73,6 +75,7 @@ export function Topbar() {
             </Badge>
           )}
           <LiveIndicator />
+          <AgentSkillPromo />
           <AltUiSwitcher />
           <ThemeToggle />
           <LangSwitcher />

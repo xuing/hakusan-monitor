@@ -4,6 +4,7 @@ import { useT } from "@/i18n";
 import { withBase } from "@/lib/base-path";
 import { getSite } from "@/lib/site";
 import { cn } from "@/lib/utils";
+import { hasUnseenAgentSkill } from "./agent-skill-promo";
 
 const SEEN_KEY = "hm_alt_ui_seen";
 
@@ -31,7 +32,7 @@ function markSeen() {
 
 export function AltUiSwitcher() {
   const t = useT();
-  const [open, setOpen] = useState(() => !hasSeen());
+  const [open, setOpen] = useState(() => !hasSeen() && !hasUnseenAgentSkill());
   const rootRef = useRef<HTMLDivElement>(null);
   const href = resolveAltHref();
 

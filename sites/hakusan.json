@@ -6,6 +6,10 @@
     "home": "https://www.jaist.ac.jp/iscenter/en/mpc/hakusan/",
     "outside_hardware": "https://www.jaist.ac.jp/iscenter/jaist-cloud/vm/"
   },
+  "agent_skill": {
+    "command": "npx skills add xuing/hakusan-monitor --skill hakusan",
+    "url": "https://github.com/xuing/hakusan-monitor/tree/main/skills/hakusan"
+  },
   "job_submit_lua": "/app/slurm/job_submit.lua",
   "pages": {
     "slurm_guide": true

@@ -34,6 +34,7 @@ import type { LiveStatus } from "@/lib/live";
 import { getSite } from "@/lib/site";
 import { cn } from "@/lib/utils";
 import { CommandPalette } from "@/v2/components/command-palette";
+import { AgentSkillFooterLink, AgentSkillPromo } from "@/components/layout/agent-skill-promo";
 import { InspectorDrawer } from "@/v2/components/inspector-drawer";
 import { useIdentity } from "@/v2/context/identity-context";
 import { useV2Copy } from "@/v2/copy";
@@ -168,6 +169,7 @@ export function V2Shell() {
 
             <IdentityChip />
             <LiveChip />
+            <AgentSkillPromo />
             {classicHref && (
               <a
                 href={classicHref}
@@ -424,6 +426,7 @@ function V2Footer() {
           )}
         </div>
         <div className="flex flex-wrap items-center gap-4">
+          <AgentSkillFooterLink />
           <span className="font-mono text-foreground/80">UI · {v2.switcher.byAgy}</span>
           {classicHref && (
             <a

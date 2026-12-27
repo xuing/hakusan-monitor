@@ -607,6 +607,18 @@ export const en = {
 
   "altUi.close": "Close",
 
+  "agentSkill.button": "Agent Skill",
+
+  "agentSkill.title": "Teach your agent {siteName}",
+
+  "agentSkill.body": "Send one line to Claude Code, Cursor, or Codex to install the {siteName} Slurm skill (free nodes, defaults, and local quirks):",
+
+  "agentSkill.prompt": "Install the {siteName} Slurm skill by running: {command}",
+
+  "agentSkill.copy": "Copy prompt",
+
+  "agentSkill.docs": "Skill docs",
+
   // data tables
   "table.search": "Search…",
   "table.columns": "Columns",

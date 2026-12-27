@@ -105,8 +105,10 @@ class HakusanSiteTests(unittest.TestCase):
         self.assertTrue(out["pages"]["getting_started"])
         self.assertEqual(out["access"]["login_hosts"][0], {"id": "hakusan1", "host": "hakusan1.jaist.ac.jp"})
         self.assertEqual(out["access"]["search_domain"], "jaist.ac.jp")
+        self.assertEqual(out["agent_skill"]["command"], "npx skills add xuing/hakusan-monitor --skill hakusan")
         bare = site_config.Site({"access": {"login_hosts": [{"host": "login.example.edu"}, {"id": "x"}]}}).public(None)
         self.assertEqual(bare["access"]["login_hosts"], [{"id": "login", "host": "login.example.edu"}])
+        self.assertNotIn("agent_skill", bare)
         self.assertFalse(site_config.Site().public(None)["pages"]["getting_started"])
 
 

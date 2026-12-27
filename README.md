@@ -39,6 +39,30 @@ The CPU view of Analytics asks the same questions of whole nodes:
 [screenshot](docs/screenshots/analytics-cpu.png). User names are masked in all
 screenshots (`HM_MASK_USERS=1`).
 
+## Use with AI agents (Agent Skill)
+
+[`skills/hakusan/`](skills/hakusan/SKILL.md) packages a JAIST Hakusan Slurm usage
+guide in the [Agent Skills](https://agentskills.io/) format so coding agents
+(Claude Code, Cursor, Codex, Antigravity, OpenCode, Windsurf) check free pools
+before submitting, pick the right partition, keep `job_submit.lua` defaults
+intact, and avoid local Slurm and SingularityCE traps.
+
+**Paste one sentence into your agent:**
+
+```text
+Install the Hakusan Slurm skill by running: npx skills add xuing/hakusan-monitor --skill hakusan
+```
+
+**Or install from your terminal:**
+
+```bash
+npx skills add xuing/hakusan-monitor --skill hakusan
+```
+
+Without Node.js, copy [`skills/hakusan`](skills/hakusan/SKILL.md) to
+`~/.agents/skills/hakusan` (or `~/.claude/skills/hakusan`). Agents reading a
+live Hakusan Monitor instance directly can also start at `/llms.txt`.
+
 ## How it works
 
 ![Architecture: the collector reads Slurm on the Hakusan login node over one SSH connection, stores samples and job history in SQLite, and serves the web app with a REST API and Server-Sent Events.](docs/architecture.svg)
@@ -152,6 +176,7 @@ A JSON file named by `HM_SITE` overrides any of these. Every key is optional;
 |---|---|
 | `name`, `cluster`, `org` | display name, cluster name, and the organisation named in the footer note |
 | `links.home`, `links.outside_hardware` | footer link; link for hardware/services outside Slurm (`OutsideCard` for unpartitioned nodes, or an overview notice when `pool.outsideNote` is set) |
+| `agent_skill.command`, `agent_skill.url` | optional install command and docs link for the cluster's Agent Skill; turns on the topbar `Agent Skill` prompt (auto-opened on first visit), mobile card, and footer link |
 | `job_submit_lua` | path of the submit plugin on the cluster, for its defaults (`HM_JOB_SUBMIT_LUA` wins) |
 | `pools` | in display order; `nodes` is a regular expression on the node name, the first match wins; nodes no rule matches are grouped automatically |
 | `gpus` | label and memory per gres type, in display order |
@@ -228,18 +253,6 @@ Set these in the environment or in `.env`.
 | `GET /api/health` | liveness, data source, data age, and the last database error (`store_error`) |
 | `GET /llms.txt` | for a program that reads the dashboard for a person: the endpoints above and what each holds, as [llms.txt](https://llmstxt.org/) Markdown with links relative to the file |
 | `POST /api/refresh` | ask for a sample now: 202 when one is started or queued, 429 with `retry_after` within `HM_REFRESH_MIN_INTERVAL` of the last one |
-
-## Hakusan Slurm guide (Agent Skill)
-
-This repository ships an installable Hakusan Slurm usage guide ([Agent Skill](https://agentskills.io/))
-for JAIST's Hakusan cluster in [`skills/hakusan/`](skills/hakusan/SKILL.md). It
-focuses on Hakusan-specific hardware pools, live availability checks,
-`job_submit.lua` defaults and pitfalls, interactive walltime quirks, and
-SingularityCE gotchas.
-
-```bash
-npx skills add xuing/hakusan-monitor --skill hakusan
-```
 
 ## Data and privacy
 

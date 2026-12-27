@@ -606,6 +606,18 @@ export const zh: Record<TranslationKey, string> = {
 
   "altUi.close": "关闭",
 
+  "agentSkill.button": "Agent 技能",
+
+  "agentSkill.title": "让 Agent 更懂 {siteName}",
+
+  "agentSkill.body": "把下面这句话发给 Claude Code、Cursor 或 Codex，即可安装 {siteName} Slurm 技能（空闲节点、默认参数与避坑）：",
+
+  "agentSkill.prompt": "帮我安装 {siteName} Slurm skill，请运行：{command}",
+
+  "agentSkill.copy": "复制这句话",
+
+  "agentSkill.docs": "查看指南",
+
   "table.search": "搜索…",
   "table.columns": "列",
   "table.noresults": "无结果。",

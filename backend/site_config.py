@@ -160,6 +160,20 @@ class Site:
             "user_example": str(a.get("user_example") or ""),
         }
 
+    def agent_skill(self):
+        """Optional installable Agent Skill for this cluster (command + docs URL)."""
+        raw = self.cfg.get("agent_skill")
+        if not isinstance(raw, dict):
+            return None
+        cmd = str(raw.get("command") or "").strip()
+        if not cmd:
+            return None
+        out = {"command": cmd}
+        url = str(raw.get("url") or "").strip()
+        if url:
+            out["url"] = url
+        return out
+
     def public(self, policy):
         """/api/site: names, links, page switches, partition order and the
         site's own strings (merged over the built-in ones per language)."""
@@ -173,7 +187,7 @@ class Site:
                 text = (label.get(lang) or label.get("en")) if isinstance(label, dict) else label
                 if text:
                     strings[lang].setdefault(f"pool.{pid}", text)
-        return {
+        res = {
             "cluster": cluster,
             "name": self.cfg.get("name") or cluster[:1].upper() + cluster[1:],
             "org": self.cfg.get("org") or "",
@@ -186,3 +200,7 @@ class Site:
             "partition_order": self.display_order(policy),
             "strings": strings,
         }
+        skill = self.agent_skill()
+        if skill:
+            res["agent_skill"] = skill
+        return res

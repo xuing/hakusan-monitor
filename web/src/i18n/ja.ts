@@ -606,6 +606,18 @@ export const ja: Record<TranslationKey, string> = {
 
   "altUi.close": "閉じる",
 
+  "agentSkill.button": "Agent スキル",
+
+  "agentSkill.title": "エージェントに {siteName} を教える",
+
+  "agentSkill.body": "Claude Code・Cursor・Codex に次の一文を送ると、{siteName} Slurm スキル（空き確認・既定値・注意点）を導入できます：",
+
+  "agentSkill.prompt": "{siteName} Slurm スキルをインストールして。次を実行：{command}",
+
+  "agentSkill.copy": "この一文をコピー",
+
+  "agentSkill.docs": "ガイドを見る",
+
   "table.search": "検索…",
   "table.columns": "列",
   "table.noresults": "該当なし。",
