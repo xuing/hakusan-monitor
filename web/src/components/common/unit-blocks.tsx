@@ -1,5 +1,4 @@
 import { useT } from "@/i18n";
-import { nf } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { scaleCells } from "@/lib/unit-cells";
 
@@ -12,7 +11,7 @@ export function UnitBlocks({
   reserved,
   down,
   total,
-  unit,
+  amount,
   schedulable,
   strandedLabel,
   cells = 48,
@@ -23,7 +22,8 @@ export function UnitBlocks({
   reserved: number;
   down: number;
   total: number;
-  unit: string;
+  /** a count in words: "3 cores", "1 node" */
+  amount: (n: number) => string;
   /** GPU pools only: of `free`, how many at least one sibling policy could
    *  actually grant right now — splits the free segment green/yellow instead
    *  of counting every physically-idle GPU as equally available. */
@@ -43,12 +43,12 @@ export function UnitBlocks({
     // node bars (strandedLabel): idle and partly free nodes are two items,
     // not "1 node free (1 node partly free)"
     strandedLabel
-      ? [okFree && t("blocks.free", { n: `${nf(okFree)} ${unit}` }), stranded && `${nf(stranded)} ${unit} ${strandedLabel}`]
+      ? [okFree && t("blocks.free", { n: amount(okFree) }), stranded && `${amount(stranded)} ${strandedLabel}`]
           .filter(Boolean).join(" · ")
-      : `${t("blocks.free", { n: `${nf(free)} ${unit}` })}${stranded ? ` (${nf(stranded)} ${unit} ${t("blocks.unusable")})` : ""}`,
-    used && t("blocks.used", { n: `${nf(used)} ${unit}` }),
-    reserved && t("blocks.reserved", { n: `${nf(reserved)} ${unit}` }),
-    down && t("blocks.down", { n: `${nf(down)} ${unit}` }),
+      : `${t("blocks.free", { n: amount(free) })}${stranded ? ` (${amount(stranded)} ${t("blocks.unusable")})` : ""}`,
+    used && t("blocks.used", { n: amount(used) }),
+    reserved && t("blocks.reserved", { n: amount(reserved) }),
+    down && t("blocks.down", { n: amount(down) }),
   ].filter(Boolean).join(" · ");
   // A bar of only a few cells can't show a split (the one-node large-memory
   // pool, 64 of 96 cores in use, drew one red cell): draw it as one

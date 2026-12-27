@@ -141,6 +141,12 @@ export function coresText(t: TFn, n: number): string {
   return `${nf(n)} ${t(n === 1 ? "unit.core" : "unit.cores")}`;
 }
 
+/** A node count with its unit: "1 node", "2 nodes", "2 节点". Every count of
+ *  nodes on the page goes through here (components/common/occupancy.test.tsx). */
+export function nodesText(t: TFn, n: number): string {
+  return `${nf(n)} ${t(n === 1 ? "spec.nodeSingle" : "spec.nodes")}`;
+}
+
 /** A duration in words — "5 天", "12 小时 30 分钟", "1 day", "30 min" — for
  *  sentences, tables and chips; slider axes and value boxes keep "5d". */
 export function durText(t: TFn, sec: number): string {

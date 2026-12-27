@@ -12,7 +12,7 @@ import { gpuSegmentLabel } from "@/components/common/gpu-status";
 import { dayClockLabel, gpuVerdictTag } from "@/components/common/verdict-text";
 import { useLive } from "@/hooks/live-context";
 import { useResourceFilter } from "@/hooks/resource-filter-context";
-import { coresText, poolTitle, tOptional, useT, type TFn } from "@/i18n";
+import { coresText, nodesText, poolTitle, tOptional, useT, type TFn } from "@/i18n";
 import { cpuPartitionStatus, cpuPartitionTone, cpuPartitionVerdict, type CpuPartitionStatus } from "@/lib/cpu-partition";
 import { poolCapacity, poolNodeStates, type PoolCapacity, type PoolNodeStates } from "@/lib/derive";
 import { fmtMB, nf } from "@/lib/format";
@@ -244,7 +244,7 @@ function PoolHeader({
         reserved: pool?.gpu?.reserved ?? 0,
         down: pool?.gpu?.down ?? 0,
         total: pool?.gpu?.total ?? 0,
-        unit: t("unit.gpu"),
+        amount: (n: number) => `${nf(n)} ${t("unit.gpu")}`,
       }
     : {
         free: ns.idle + ns.partial,
@@ -252,7 +252,7 @@ function PoolHeader({
         reserved: ns.held,
         down: ns.down,
         total: pool?.nodes ?? 0,
-        unit: t("spec.nodes"),
+        amount: (n: number) => nodesText(t, n),
       };
   return (
     <div className="mb-1.5 border-b border-border pb-1.5">
@@ -260,7 +260,7 @@ function PoolHeader({
         <div className="flex flex-wrap items-baseline gap-x-2">
           <span className="text-sm font-semibold">{label}</span>
           <span className="font-mono text-xs text-muted-foreground">
-            {nf(pool?.nodes ?? 0)} {t("spec.nodes")} · {t("spec.perNode")}{" "}
+            {nodesText(t, pool?.nodes ?? 0)} · {t("spec.perNode")}{" "}
             {spec.gpu_per_node > 0 && `${spec.gpu_per_node} GPU · `}
             {coresText(t, spec.cores_per_node)} · {fmtMB(spec.mem_per_node)}
           </span>

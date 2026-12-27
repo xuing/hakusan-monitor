@@ -6,7 +6,7 @@ import { POOL_DOT } from "@/components/common/pool-tone";
 import { Card, CardContent } from "@/components/ui/card";
 import { useLive } from "@/hooks/live-context";
 import { useResourceFilter } from "@/hooks/resource-filter-context";
-import { tOptional, useT, type TFn } from "@/i18n";
+import { nodesText, tOptional, useT, type TFn } from "@/i18n";
 import { nf } from "@/lib/format";
 import { poolTone, type PoolTone } from "@/lib/pool-status";
 import { getSite } from "@/lib/site";
@@ -114,7 +114,7 @@ function OutsideCard({ o, t }: { o: NonNullable<Snapshot["outside_nodes"]>[numbe
           <span className="h-2.5 w-2.5 self-center rounded-full bg-muted-foreground/45" />
           <span className="font-semibold text-muted-foreground">{o.label || o.pool}</span>
           <span className="text-xs text-muted-foreground">
-            {o.nodes} {t("spec.nodes")}{o.gpus ? ` · ${nf(o.gpus)} ${t("unit.gpu")}` : ""}
+            {nodesText(t, o.nodes)}{o.gpus ? ` · ${nf(o.gpus)} ${t("unit.gpu")}` : ""}
           </span>
         </div>
         <p className="text-sm text-muted-foreground">{t("pool.outsideCard")}</p>

@@ -10,12 +10,20 @@
  */
 import fc from "fast-check";
 import { afterAll, beforeAll, describe, it, vi } from "vitest";
-import { cpuStartLimits, cpuStartMemMb, liveCpuStart } from "@/lib/cpu-probes";
-import { expandHostlist, nodeIsBackfillCandidate, nodeIsSchedulable, parseGpuCount } from "@/lib/derive";
+import { jobOnNodeText, jobSizeText } from "@/components/common/verdict-text";
+import type { TFn } from "@/i18n";
+import { en } from "@/i18n/en";
+import { cpuPartitionStatus } from "@/lib/cpu-partition";
+import { cpuStartLimits, cpuStartMemMb, liveCpuStart, starterRequest } from "@/lib/cpu-probes";
+import { expandHostlist, jobsOnNode, nodeIsBackfillCandidate, nodeIsSchedulable, parseGpuCount } from "@/lib/derive";
 import { gpuStartCount, gpuStatus } from "@/lib/gpu-partition";
 import { selectNodes, switchTable, type FreeNode, type NodeRequest } from "@/lib/node-select";
-import { partitionsOf, queueModel } from "@/lib/queue";
+import { usageTiles } from "@/lib/occupancy-tiles";
+import { partitionRooms, partitionsOf, queueModel } from "@/lib/queue";
+import { buildRequestCommand } from "@/lib/request-command";
+import { requestLimits } from "@/lib/request-limits";
 import { partitionPolicy } from "@/lib/slurm";
+import { groupUsage, poolUsage } from "@/lib/user-usage";
 import {
   buildSnapshot, CPU_PARTS, GEN, GPU_PARTS, isGpuNode, isSchedulable, partOf, perNode, qosOfPart, scenarioArb, tell,
   type JobSpec, type Scenario,
@@ -393,6 +401,142 @@ function checkOwnNodes(sc: Scenario) {
   }
 }
 
+// ---- P8-P10: what is printed is what was judged, and what is there ------------
+
+const cpuNodesOf = (sc: Scenario, p: string) => sc.nodes.filter((n) => n.parts.includes(p));
+/** Is one job at most one node's worth in this partition (VM-CPU: 32 cores on
+ *  32-core nodes), or held to one node by the QoS? */
+const oneNodeWorth = (sc: Scenario, p: string) => {
+  const q = qosOfPart(sc, p);
+  return q.maxNodes === 1 || (q.maxCores > 0 && q.maxCores <= Math.max(...cpuNodesOf(sc, p).map((n) => n.cores)));
+};
+
+/** The request Slurm reads from a printed command: its -N, -n, -c and --mem,
+ *  the submit plugin's tasks where it has no -n. */
+function commandRequest(sc: Scenario, p: string, cmd: string): NodeRequest {
+  const flag = (re: RegExp) => Number(re.exec(cmd)?.[1] ?? 0);
+  const part = partOf(sc, p);
+  const n = flag(/ -n (\d+)/);
+  const tasks = n || part.defTasks || part.defCores;
+  const cpt = flag(/ -c (\d+)/) || (n ? 1 : Math.max(1, Math.floor(part.defCores / tasks)));
+  const nodes = flag(/ -N (\d+)/);
+  if (nodes > tasks) fail(cmd + ": " + tasks + " task(s) cannot cover " + nodes + " nodes, Slurm drops the -N", sc, [p]);
+  const mem = flag(/ --mem=(\d+)M/);
+  return {
+    minNodes: nodes || 1, maxNodes: nodes, nodeLimit: qosOfPart(sc, p).maxNodes, tasks, cpus: tasks * cpt, cpusPerTask: cpt,
+    tasksPerNode: 0, minCpusNode: cpt, memPerCpuMb: mem ? 0 : part.defMemPerCpu, memPerNodeMb: mem, gpusPerNode: 0, gpuType: "",
+    required: [], excluded: [], endsAt: undefined,
+  };
+}
+
+/** P8: the quick request's command, read back from its text, is the request
+ *  its verdict is about; and where one job is one node's worth, no command
+ *  lands on several nodes unless the user chose an -N above 1. */
+function checkCommand(sc: Scenario) {
+  const snap = buildSnapshot(sc);
+  for (const p of CPU_PARTS) {
+    const mine = cpuNodesOf(sc, p);
+    if (!mine.length) continue;
+    const shape = { nodes: mine.length, coresPerNode: Math.max(...mine.map((n) => n.cores)), memPerNodeMb: Math.max(...mine.map((n) => n.memMb)), gpusPerNode: 0 };
+    const lim = requestLimits(p, snap.policy, shape, false);
+    const spans = qosOfPart(sc, p).maxNodes !== 1 && mine.length > 1;
+    if (lim.multiNode !== spans) fail(p + ": multiNode is " + lim.multiNode + " with " + mine.length + " nodes and QoS node limit " + (qosOfPart(sc, p).maxNodes || "none"), sc, [p]);
+    if (queueModel(snap).groupFull(p)) continue;
+    const table = switchTable(snap.policy!.topology ?? [], expandHostlist);
+    const check = (cmd: string, verdict: string | null, chosenNodes: number) => {
+      const placed = selectNodes(partitionRooms(snap, p), commandRequest(sc, p, cmd), table);
+      if ((verdict === "now") !== Boolean(placed)) {
+        fail("`" + cmd + "` is said to " + (verdict === "now" ? "start now" : "queue") + ", but Slurm " + (placed ? "places it on " + placed.map((t) => t.name).join(",") : "has no place for it"), sc, [p]);
+      }
+      if (placed && placed.length > 1 && chosenNodes <= 1 && oneNodeWorth(sc, p)) {
+        fail("`" + cmd + "` is split over " + placed.map((t) => t.name + ":" + t.cpus).join(",") + ", which nobody asked for", sc, [p]);
+      }
+    };
+    const starter = starterRequest(snap, p);
+    check(starter.command, liveCpuStart(snap, p, { ...starter, timeSec: 0 }), 0);
+    const most = Math.min(lim.maxCores ?? Infinity, mine.reduce((s, n) => s + n.cores, 0));
+    for (const nodes of [0, 1, 2]) {
+      if (nodes > lim.maxNodes) continue;
+      for (let cores = Math.max(1, nodes); cores <= most; cores += cores < 8 ? 1 : 4) {
+        for (const memMb of [0, 4000]) {
+          const cmd = buildRequestCommand({
+            partition: p, nodeCount: nodes, coreCount: cores, coresAsTasks: lim.coresAsTasks, pinOneNode: lim.pinOneNode,
+            memValue: memMb ? memMb + "M" : "", forcedInteractiveSeconds: null, mode: "interactive", pty: false, ptyTime: "", scriptFile: "",
+          });
+          check(cmd, liveCpuStart(snap, p, { cores, nodes, memMb, timeSec: 0 }), nodes);
+        }
+      }
+    }
+  }
+}
+
+/** P9: where one job is one node's worth, a partition's default is said to
+ *  start now exactly when the core slider's green part reaches it. */
+function checkDefaultOnSlider(sc: Scenario) {
+  const snap = buildSnapshot(sc);
+  for (const p of CPU_PARTS) {
+    if (!cpuNodesOf(sc, p).length || !oneNodeWorth(sc, p)) continue;
+    const s = cpuPartitionStatus(snap, p);
+    const cores = starterRequest(snap, p).cores || partOf(sc, p).defCores;
+    if ((s.state === "now") !== (s.maxCores >= cores)) {
+      fail(p + ": `" + s.command + "` (" + cores + " cores) is " + s.state + ", but the slider starts up to " + s.maxCores + " cores now", sc, [p]);
+    }
+  }
+}
+
+const t = ((key: keyof typeof en, params: Record<string, string | number> = {}) =>
+  en[key].replace(/\{(\w+)\}/g, (_, k: string) => String(params[k]))) as TFn;
+const nodeWords = (n: number) => n + (n === 1 ? " node" : " nodes");
+
+/** P10: every node count shown for a user or a job is the number of different
+ *  nodes on the node lists, and a job on several nodes always shows it. */
+function checkNodesTold(sc: Scenario) {
+  const snap = buildSnapshot(sc);
+  const running = sc.jobs.filter((j) => j.running);
+  for (const usage of [poolUsage(snap, "cpu"), poolUsage(snap, "gpu"), groupUsage(snap, "cpu"), groupUsage(snap, "gpu")]) {
+    if (!usage) continue;
+    const gpu = usage.pools[0].id === "gpu";
+    for (const tile of usageTiles(usage, snap, t)) {
+      const said = [tile.sub ?? "", ...tile.details].join(" | ").match(/\d+ nodes?\b/g) ?? [];
+      const hosts = new Set(running.filter((j) => j.user === tile.label && GPU_PARTS.includes(j.parts[0]) === gpu).flatMap((j) => j.hosts));
+      const want = tile.kind === "user" ? nodeWords(hosts.size) : null;
+      if (want ? !said.length || said.some((x) => x !== want) : said.length) {
+        fail("the " + usage.id + " map says " + JSON.stringify(said) + " of " + (tile.label ?? tile.key) + " (" + tile.amount + "), whose jobs run on " + [...hosts].join(","), sc);
+      }
+    }
+  }
+  for (const j of running) {
+    const raw = snap.jobs.find((x) => x.job_id === j.id)!;
+    const texts = [jobSizeText(raw, t), ...j.hosts.map((h) => jobOnNodeText(jobsOnNode(snap, h).find((o) => o.job_id === j.id)!, t))];
+    for (const text of texts) {
+      const said = text.match(/\d+ nodes?\b/g) ?? [];
+      if (j.hosts.length > 1 ? said[0] !== nodeWords(j.hosts.length) || said.length !== 1 : said.length) {
+        fail("job " + j.id + " on " + j.hosts.join(",") + " reads \"" + text + "\"", sc);
+      }
+    }
+  }
+}
+
+/** VM-CPU on 2026-12-27 in small: 4-core nodes, a 4-core QoS, no node limit,
+ *  a default of 4 tasks, and no node with 4 cores free. u1's job sits on c1
+ *  and c2. Slurm splits a bare `salloc -p cA`; every P8-P10 mutant shows here. */
+const SPLIT_SEEN: Scenario[] = [(() => {
+  const qos = { grpJobs: 0, maxJobsPerUser: 0, wallH: 0, maxNodes: 0, maxCores: 0, maxMemGb: 0, maxGpus: 0 };
+  const part = (name: string, defCores: number) => ({ name, qos: name, defCores, defTasks: 0, defMemPerCpu: 0, interactiveMin: 0 });
+  const cpu = (name: string, coresUsed: number) => ({ name, parts: ["cA"], leaf: 0 as const, cores: 4, memMb: 16000, gpus: 0, service: "up" as const, coresUsed, memUsedMb: 0, gpusUsed: 0 });
+  const job = (id: number, user: string, nodes: number, cpus: number, hosts: string[]) => ({
+    id, user, parts: ["cA"], running: true, reason: "None", priority: 0, submitAgoMin: 1, nodes, cpus, gpus: 0, memMb: 0, limitMin: 0,
+    shape: "-n" as const, bookedOn: [], bookedInMin: 1, req: [], exc: [], hosts,
+  });
+  return {
+    parts: [part("gA", 2), part("gB", 2), part("cA", 4), part("cB", 1)],
+    qos: { gA: qos, gB: qos, qG: qos, cA: { ...qos, maxCores: 4 }, cB: qos, qC: qos },
+    nodes: [{ ...cpu("g1", 0), parts: ["gA"], gpus: 1 }, cpu("c1", 1), cpu("c2", 1), cpu("c3", 1)],
+    jobs: [job(1, "u1", 2, 2, ["c1", "c2"]), job(2, "u2", 1, 1, ["c3"])],
+    topology: false,
+  };
+})()];
+
 describe("start verdict", () => {
   // Broken: the queue play books a waiter onto room that does not exist, so every verdict uses the wrong free room.
   it("P1 placement-fits: selectNodes only returns placements the nodes and the request allow", () => {
@@ -427,5 +571,18 @@ describe("start verdict", () => {
   // Broken: a partition is called free because of a node only a sibling partition can use.
   it("P7 own-nodes-only: a GPU partition's starts-now rests on a node of that partition with room", () => {
     fc.assert(fc.property(scenarioArb, holds(checkOwnNodes)), params);
+  });
+  const split = { ...params, examples: SPLIT_SEEN.map((sc): [Scenario] => [sc]) };
+  // Broken: the pasted command is not the request the pill judged, or a one-node partition hands out a job on several nodes.
+  it("P8 command-as-judged: the printed command is the judged request, and lands on one node unless asked otherwise", () => {
+    fc.assert(fc.property(scenarioArb, holds(checkCommand)), split);
+  });
+  // Broken: the pill says the default starts now while the slider under it says that many cores queue.
+  it("P9 default-on-slider: a one-node partition's default starts now exactly when the core slider reaches it", () => {
+    fc.assert(fc.property(scenarioArb, holds(checkDefaultOnSlider)), split);
+  });
+  // Broken: a map or a job card names a node count its own node list contradicts ("1 nodes" over spcc-cld-[06,10]).
+  it("P10 nodes-told: every node count shown is the count of nodes on the node lists", () => {
+    fc.assert(fc.property(scenarioArb, holds(checkNodesTold)), split);
   });
 });

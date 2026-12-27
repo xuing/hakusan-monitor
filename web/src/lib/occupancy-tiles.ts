@@ -1,6 +1,9 @@
-// Tiles for the occupancy maps that the pool card and the overview share.
-import type { TFn } from "@/i18n";
-import { idleGpuBucket, parseGpuCount, type NodeGpus } from "@/lib/derive";
+// Tiles for the occupancy maps: every map (pool card, overview, v2 atlas and
+// inspector) draws usageTiles(), so one user reads the same on each.
+import { coresText, nodesText, type TFn } from "@/i18n";
+import { gpuNodeParts, idleGpuBucket, parseGpuCount, unschedulableCores, type NodeGpus } from "@/lib/derive";
+import { fmtMB, nf } from "@/lib/format";
+import type { PoolUsage } from "@/lib/user-usage";
 import type { Pool, Snapshot } from "@/types/snapshot";
 
 export interface OccupancyTile {
@@ -35,6 +38,66 @@ export interface NodePart {
   multi?: { id: number | string; n: number }[];
   /** hover lines for a cell of this node: the node, then its jobs */
   lines?: string[];
+}
+
+/** "7 GPU", "6,913 cores": an amount in the unit a pool is counted in. */
+export const unitText = (unit: PoolUsage["unit"], n: number, t: TFn) =>
+  unit === "gpus" ? `${nf(n)} ${t("unit.gpu")}` : coresText(t, n);
+
+/** One tile per user, sized in the usage's unit, then free, scheduler-held
+ *  and offline. A user's node count is the nodes their jobs run on
+ *  (user-usage.ts); a tile's size says nothing about nodes. */
+export function usageTiles(usage: PoolUsage, snap: Snapshot, t: TFn): OccupancyTile[] {
+  const { unit, pools } = usage;
+  const amount = (n: number) => unitText(unit, n, t);
+  // one GPU pool alone is drawn as a grid, its nodes showing
+  const single = pools.length === 1 && unit === "gpus" && pools[0].gpu ? pools[0] : null;
+  const perNode = single ? gpuNodeParts(snap, single.id) : null;
+  const users: OccupancyTile[] = usage.users
+    .map((u) => {
+      const value = unit === "gpus" ? u.held.gpus : u.held.cores;
+      // a group spans GPU models: "6 A40 · 2 A100"
+      const models = pools.length > 1
+        ? Object.entries(u.gpusByPool).sort((a, b) => b[1] - a[1])
+          .map(([id, n]) => `${nf(n)} ${pools.find((p) => p.id === id)?.gpu?.label ?? id}`).join(" · ")
+        : "";
+      return {
+        key: u.user,
+        value,
+        kind: "user" as const,
+        label: u.user,
+        amount: amount(value),
+        sub: nodesText(t, u.nodes),
+        queued: u.pending > 0,
+        parts: userNodeParts(perNode?.get(u.user), value, t),
+        queuedText: u.pending ? t("users.queuedJobs", { n: u.pending }) : undefined,
+        details: [
+          `${nodesText(t, u.nodes)} · ${t(u.running === 1 ? "users.job1" : "users.jobs", { n: u.running })}`,
+          ...(models ? [models] : []),
+          [unit === "gpus" ? coresText(t, u.held.cores) : "", `${t("kpi.memory")} ${fmtMB(u.held.memMb)}`].filter(Boolean).join(" · "),
+        ],
+      };
+    })
+    .filter((x) => x.value > 0)
+    .sort((a, b) => b.value - a.value);
+  const sums = { free: 0, reserved: 0, down: 0 };
+  for (const p of pools) {
+    const gpu = unit === "gpus" ? p.gpu : null;
+    const held = gpu ? { reserved: gpu.reserved ?? 0, down: gpu.down } : unschedulableCores(snap.nodes, p.id);
+    sums.free += gpu ? gpu.free : p.cores.free;
+    sums.reserved += held.reserved;
+    sums.down += held.down;
+  }
+  // GPUs: one tile per node, so two free GPUs read as one node's pair or as
+  // two nodes' singles (the grid parts owners with a gap)
+  const idle = single ? idleGpuTiles(single, snap, amount, t) : null;
+  if (idle && idle.free === sums.free && idle.reserved === sums.reserved && idle.down === sums.down) return [...users, ...idle.tiles];
+  return [
+    ...users,
+    { key: "~free", value: sums.free, kind: "free", amount: amount(sums.free), sub: t("users.free"), details: [t("users.free")] },
+    { key: "~reserved", value: sums.reserved, kind: "reserved", amount: amount(sums.reserved), sub: t("users.reserved"), details: [t("users.reservedDetail")] },
+    { key: "~off", value: sums.down, kind: "off", amount: amount(sums.down), sub: t("users.offline"), details: [t("users.offline")] },
+  ];
 }
 
 /** The pool's idle GPUs as one tile per node and kind (free, reserved,

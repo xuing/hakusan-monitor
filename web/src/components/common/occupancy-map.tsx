@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { cellParts, gridDims, packRects } from "@/lib/gpu-grid";
-import { squarify } from "@/lib/treemap";
+import { layoutTiles, tileText } from "@/lib/occupancy-layout";
 import type { NodePart, OccupancyTile } from "@/lib/occupancy-tiles";
 import { cn } from "@/lib/utils";
 
@@ -32,46 +32,6 @@ function Facts({ text, hue, className }: { text: string; hue: string; className?
 // hue of its own, apart from the blue of links and the green of free;
 // amber held by the scheduler, gray offline
 
-const STRIP_H = 34;
-const STRIP_MIN_W = 72;
-// smallest tile that holds a name over an amount
-const MIN_AREA = 84 * 54;
-
-/** Tiles big enough for their text keep the squarified share of the box;
- *  the rest sit in a one-line strip along the bottom, side by side with
- *  proportional widths (at least STRIP_MIN_W), the tail merged into one
- *  tile when they do not all fit across. */
-function layoutTiles(tiles: OccupancyTile[], w: number, h: number,
-                     restLabel: (n: number, amount: number) => { label: string; amount: string }) {
-  const total = tiles.reduce((sum, t) => sum + Math.max(0, t.value), 0);
-  if (total <= 0 || w <= 0 || h <= 0) return [];
-  const live = tiles.filter((t) => t.value > 0);
-  const scale = (w * h) / total;
-  const big = live.filter((t) => t.value * scale >= MIN_AREA);
-  let small = live.filter((t) => t.value * scale < MIN_AREA);
-  if (small.length === 0 || big.length === 0) return squarify(live, (t) => t.value, w, h);
-  const top = squarify(big, (t) => t.value, w, h - STRIP_H);
-  // merge the tail until every strip tile can be STRIP_MIN_W wide
-  const fit = Math.max(1, Math.floor(w / STRIP_MIN_W));
-  if (small.length > fit) {
-    const kept = small.slice(0, fit - 1);
-    const tail = small.slice(fit - 1);
-    const sum = tail.reduce((a, t) => a + t.value, 0);
-    const { label, amount } = restLabel(tail.length, sum);
-    small = [...kept, { key: "~rest", value: sum, kind: "user", label, amount, members: tail, details: tail.map((t) => `${t.label ?? t.amount} ${t.label ? t.amount : ""}`.trim()) }];
-  }
-  const sum = small.reduce((a, t) => a + t.value, 0);
-  const free = w - STRIP_MIN_W * small.length;
-  let x = 0;
-  const strip = small.map((t) => {
-    const tw = STRIP_MIN_W + (free * t.value) / sum;
-    const r = { item: t, x, y: h - STRIP_H, w: tw, h: STRIP_H };
-    x += tw;
-    return r;
-  });
-  return [...top, ...strip];
-}
-
 /** The grid for these tiles, or null where a grid does not apply (no whole
  *  units, too many cells, users that do not fit). */
 function gridLayout(tiles: OccupancyTile[], aspect?: number) {
@@ -93,12 +53,12 @@ function gridLayout(tiles: OccupancyTile[], aspect?: number) {
  *  holds several GPUs of a node. The text sits over the block's
  *  rectangle and says as much as fits: name, count, nodes, then the hover
  *  card's lines. */
-function CellGrid({ tiles, ariaLabel, dashed, multiLabel, onPick, highlight, height, className }: {
+function CellGrid({ tiles, ariaLabel, dashed, multiLabel, onPick, highlight, height, initialSize, className }: {
   tiles: OccupancyTile[]; ariaLabel: string; dashed?: boolean; multiLabel?: string; onPick?: (t: OccupancyTile) => void;
-  highlight?: (t: OccupancyTile) => boolean; height?: number; className?: string;
+  highlight?: (t: OccupancyTile) => boolean; height?: number; initialSize: { w: number; h: number }; className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [size, setSize] = useState(initialSize);
   const [tip, setTip] = useState<Tip | null>(null);
   useEffect(() => {
     const el = ref.current;
@@ -331,52 +291,13 @@ const CELL_DASH = {
   off: "border-b border-r border-dashed border-[var(--gray-7)]",
 } as const;
 
-const ROW_MIN_H = 30;
-
-/** One row per node, top to bottom: users first, then free and offline. A
- *  user's rows keep at least ROW_MIN_H so a one-node job still reads; the
- *  rest share what is left in proportion to their nodes. */
-function layoutRows(tiles: OccupancyTile[], w: number, h: number, perRow: number) {
-  const live = tiles.filter((t) => t.value > 0);
-  const nodesOf = (t: OccupancyTile) => Math.max(1, Math.round(t.value / perRow));
-  const total = live.reduce((a, t) => a + nodesOf(t), 0);
-  if (!total || w <= 0 || h <= 0) return [];
-  const unit = h / total;
-  const users = live.filter((t) => t.kind === "user");
-  const rest = live.filter((t) => t.kind !== "user");
-  const userH = users.map((t) => Math.max(ROW_MIN_H, nodesOf(t) * unit));
-  let left = h - userH.reduce((a, b) => a + b, 0);
-  const restNodes = rest.reduce((a, t) => a + nodesOf(t), 0);
-  // too many users for their minimum: fall back to plain proportions
-  const scale = left < 0 || (!rest.length && left !== 0) ? h / userH.reduce((a, b) => a + b, 0) : 1;
-  if (scale !== 1) left = 0;
-  let y = 0;
-  const out: { item: OccupancyTile; x: number; y: number; w: number; h: number }[] = [];
-  users.forEach((t, i) => {
-    const th = userH[i] * scale;
-    out.push({ item: t, x: 0, y, w, h: th });
-    y += th;
-  });
-  for (const t of rest) {
-    const th = restNodes ? (left * nodesOf(t)) / restNodes : 0;
-    out.push({ item: t, x: 0, y, w, h: th });
-    y += th;
-  }
-  return out;
-}
-
 /**
  * The pool as one box, each tile's area its share: who holds how much is the
  * first thing seen; cores, memory and jobs come up on hover (or a tap).
  */
-export function OccupancyMap({ tiles, ariaLabel, restLabel, perRow, nodeWord = "", grid, dashed, multiLabel, onPick, highlight, height, className }: {
+export function OccupancyMap({ tiles, ariaLabel, restLabel, grid, dashed, multiLabel, onPick, highlight, height, initialSize = { w: 0, h: 0 }, className }: {
   tiles: OccupancyTile[];
   ariaLabel: string;
-  /** cores of one node, where every job holds whole nodes: then one row per
-   *  node, stacked, instead of a treemap */
-  perRow?: number;
-  /** "节点", after the node count each row block prints */
-  nodeWord?: string;
   /** one cell per unit (a GPU, or a core on a small pool): countable */
   grid?: boolean;
   /** dashed lines between one owner's cells (cores, finer than GPUs) */
@@ -391,10 +312,12 @@ export function OccupancyMap({ tiles, ariaLabel, restLabel, perRow, nodeWord = "
   highlight?: (t: OccupancyTile) => boolean;
   /** px; without it the map keeps a 16:9 box */
   height?: number;
+  /** the box before it is measured: lets a test render the tiles */
+  initialSize?: { w: number; h: number };
   className?: string;
 }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [size, setSize] = useState({ w: 0, h: 0 });
+  const [size, setSize] = useState(initialSize);
   const [tip, setTip] = useState<{ tile: OccupancyTile; x: number; y: number } | null>(null);
   useEffect(() => {
     const el = ref.current;
@@ -403,8 +326,8 @@ export function OccupancyMap({ tiles, ariaLabel, restLabel, perRow, nodeWord = "
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  if (grid && gridLayout(tiles)) return <CellGrid tiles={tiles} ariaLabel={ariaLabel} dashed={dashed} multiLabel={multiLabel} onPick={onPick} highlight={highlight} height={height} className={className} />;
-  const rects = perRow ? layoutRows(tiles, size.w, size.h, perRow) : layoutTiles(tiles, size.w, size.h, restLabel);
+  if (grid && gridLayout(tiles)) return <CellGrid tiles={tiles} ariaLabel={ariaLabel} dashed={dashed} multiLabel={multiLabel} onPick={onPick} highlight={highlight} height={height} initialSize={initialSize} className={className} />;
+  const rects = layoutTiles(tiles, size.w, size.h, restLabel);
   return (
     <div
       ref={ref}
@@ -416,16 +339,7 @@ export function OccupancyMap({ tiles, ariaLabel, restLabel, perRow, nodeWord = "
       onMouseLeave={() => setTip(null)}
     >
       {rects.map(({ item: t, x, y, w, h }) => {
-        const strip = perRow ? true : h <= STRIP_H + 0.5 && y >= size.h - STRIP_H - 0.5;
-        // one faint line per node inside a block of several
-        const nodes = perRow ? Math.max(1, Math.round(t.value / perRow)) : 1;
-        const lines = nodes > 1
-          ? { backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${h / nodes - 1}px, var(--${HUE[t.kind]}-6) ${h / nodes - 1}px, var(--${HUE[t.kind]}-6) ${h / nodes}px)` }
-          : undefined;
-        const roomy = !strip && w > 84 && h > 62;
-        const named = w > 40 && h > 22;
-        // room for the whole hover card inside the tile
-        const full = !strip && w > 150 && h > 104;
+        const { oneLine, oneLineSub, named, roomy, full } = tileText(w, h);
         const show = (e: { clientX: number; clientY: number }) => setTip({ tile: t, x: e.clientX, y: e.clientY });
         return (
           <div
@@ -452,15 +366,14 @@ export function OccupancyMap({ tiles, ariaLabel, restLabel, perRow, nodeWord = "
               onPick && pickable(t) && "cursor-pointer",
               faded(t, highlight) && FADED,
             )}
-            style={{ left: x, top: y, width: w, height: h, ...lines }}
+            style={{ left: x, top: y, width: w, height: h }}
           >
-            {strip ? (
-              // one line: who and how much
+            {oneLine ? (
+              // one line: who, how much, on how many nodes
               <div className="truncate whitespace-nowrap">
                 {t.label && <span className="font-mono font-semibold">{t.label} </span>}
                 <span className={t.label ? "opacity-85" : "font-semibold"}>{t.amount}</span>
-                {!t.label && t.sub && <span className="opacity-85"> {t.sub}</span>}
-                {perRow && nodeWord && <span className="opacity-85"> · {nodes} {nodeWord}</span>}
+                {t.sub && (t.label ? oneLineSub && <span className="opacity-85"> · {t.sub}</span> : <span className="opacity-85"> {t.sub}</span>)}
               </div>
             ) : (
               <>

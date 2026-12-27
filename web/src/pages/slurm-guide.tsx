@@ -132,7 +132,7 @@ function jobGpus(snap: Snapshot, p: Partition): number {
   const cap = partitionCap(p.name, policy);
   if (!p.spec?.gpu_per_node) return 0;
   const shape = { gpus: p.spec.gpu_per_node, cores: p.spec.cores_per_node, memMb: p.spec.mem_per_node, count: p.nodes };
-  return maxJobGpus(cap, shape, allowsMultiNode(cap, shape.cores));
+  return maxJobGpus(cap, shape, allowsMultiNode(cap, shape.count));
 }
 
 function readFacts(snap: Snapshot | null): Facts {
@@ -177,7 +177,7 @@ function readFacts(snap: Snapshot | null): Facts {
   const sorted = [...snap.partitions].sort((a, b) => partitionOrderRank(a.name) - partitionOrderRank(b.name));
   facts.multiNode = sorted
     .filter((p) => p.kind === "cpu" && policy.partition_caps?.[p.name]
-      && allowsMultiNode(partitionCap(p.name, policy), p.spec?.cores_per_node || undefined))
+      && allowsMultiNode(partitionCap(p.name, policy), p.nodes))
     .map((p) => p.name);
 
   const gpuParts = sorted.filter((p) => p.kind === "gpu");

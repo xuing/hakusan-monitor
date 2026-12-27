@@ -65,7 +65,9 @@ describe("boundaryCommands", () => {
 
   it("emits the UI's own spelling of each field's largest value", () => {
     expect(rows["GPU-1 cores"]).toBe("-p GPU-1 -n 1 -c 26");
-    expect(rows["GPU-L mem"]).toBe("-p GPU-L --mem=499G");
+    // -N 1: GPU-L has no node limit, and a split 1-GPU default takes a GPU on
+    // each node (GPU-LA job 428579: asked 1 on 1 node, got 2 on 2)
+    expect(rows["GPU-L mem"]).toBe("-p GPU-L -N 1 --mem=499G");
     expect(rows["SMALL cores"]).toBe("-p SMALL -n 768");
     expect(rows["SMALL nodes"]).toBe("-p SMALL -N 124");
     expect(rows["DEF time"]).toBe("-p DEF -t 7-00:00:00");
@@ -73,6 +75,7 @@ describe("boundaryCommands", () => {
 
   it("includes every multi-GPU layout and skips license-only partitions", () => {
     expect(rows["GPU-S gpu:p1"]).toBe("-p GPU-S -n 2 -c 26 --gres=gpu:2");
+    expect(rows["GPU-L gpu:p1"]).toBe("-p GPU-L -n 2 -c 26 --gres=gpu:2 -N 1");
     expect(rows["GPU-L gpu:p4"]).toBe("-p GPU-L -N 4 --ntasks-per-node=2 -c 26 --gres=gpu:2");
     expect(rows["GPU-L gpu:s8"]).toBe("-p GPU-L -N 8 --ntasks-per-node=1 -c 26 --gres=gpu:1");
     expect(rows["GPU-1 gpu:p1"]).toBeUndefined();

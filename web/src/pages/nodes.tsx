@@ -4,11 +4,12 @@ import { NODE_HIDDEN, nodeColumns } from "@/components/data/columns-nodes";
 import { DataTable, type DataFacet } from "@/components/data/data-table";
 import { TableSkeleton } from "@/components/common/table-skeleton";
 import { LivePending } from "@/components/common/live-pending";
+import { jobOnNodeText } from "@/components/common/verdict-text";
 import { useLive } from "@/hooks/live-context";
-import { coresText, poolLabel, useT, type TFn } from "@/i18n";
+import { poolLabel, useT, type TFn } from "@/i18n";
 import { poolKindGroups } from "@/components/data/table-filters";
 import { jobsOnNode } from "@/lib/derive";
-import { fmtCountdown, fmtMB, parseDur } from "@/lib/format";
+import { fmtCountdown, parseDur } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import type { Occupant, RawNode, Snapshot } from "@/types/snapshot";
 
@@ -83,18 +84,10 @@ function NodeJobCard({ job, t }: { job: Occupant; t: TFn }) {
         </span>
       </div>
       <div className="mt-0.5 flex items-center gap-1.5 ps-3 text-xs text-muted-foreground">
-        <span className={cn("font-medium", fg)}>{nodeJobResources(job, t)}</span>
+        <span className={cn("font-medium", fg)}>{jobOnNodeText(job, t)}</span>
         <span className="text-muted-foreground/40">·</span>
         <span className="truncate">#{job.job_id}</span>
       </div>
     </div>
   );
-}
-
-function nodeJobResources(job: Occupant, t: TFn) {
-  const parts = [];
-  if (job.gpus > 0) parts.push(`${job.gpus} ${t("unit.gpu")}`);
-  if (job.cpus > 0) parts.push(coresText(t, job.cpus));
-  if (job.mem_mb > 0) parts.push(fmtMB(job.mem_mb));
-  return parts.join(" · ") || "—";
 }

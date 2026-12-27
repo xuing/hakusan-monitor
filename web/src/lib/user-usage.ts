@@ -15,6 +15,7 @@
  * masked whenever the backend masks them (server.py applies mask_user to
  * snap.jobs), so nothing here can reveal a name the backend hides.
  */
+import { expandHostlist } from "@/lib/derive";
 import type { Pool, RawJob, RawNode, Snapshot } from "@/types/snapshot";
 
 type Resource = "gpus" | "cores" | "mem";
@@ -39,6 +40,11 @@ export interface UserUsage {
   /** running jobs in this pool */
   running: number;
   held: Amounts;
+  /** different nodes their jobs run on, from the jobs' node lists. Never
+   *  worked out from cores: 32 cores may sit on two 32-core nodes (job
+   *  1341886, 28 + 4 on spcc-cld-[06,10]), and two users may share one, so
+   *  users' counts can add up to more than the pool has */
+  nodes: number;
   /** GPUs held per pool id (a group spans several GPU models) */
   gpusByPool: Record<string, number>;
   /** pending jobs in this pool and what they ask for */
@@ -119,6 +125,13 @@ function pendsInPool(job: RawJob, partPool: Record<string, string>, poolId: stri
   return partitions(job).some((p) => partPool[p] === poolId);
 }
 
+/** The nodes a running job is on; a job without a node list counts its
+ *  node_count, each under a name of its own. */
+function jobHosts(job: RawJob): string[] {
+  const hosts = expandHostlist(job.nodelist);
+  return hosts.length ? hosts : Array.from({ length: job.node_count || 0 }, (_, i) => `#${job.job_id}/${i}`);
+}
+
 function dominantOf(shares: Record<Resource, number>, unit: "gpus" | "cores"): Resource {
   let best: Resource = RESOURCE_ORDER[0];
   for (const r of RESOURCE_ORDER) if (shares[r] > shares[best]) best = r;
@@ -163,6 +176,7 @@ function usageOf(snap: Snapshot, pools: Pool[], id: string): PoolUsage {
     user: string;
     running: number;
     held: Amounts;
+    hosts: Set<string>;
     gpusByPool: Record<string, number>;
     pending: number;
     queued: Amounts;
@@ -171,7 +185,7 @@ function usageOf(snap: Snapshot, pools: Pool[], id: string): PoolUsage {
   const acc = (user: string): Acc => {
     let a = byUser.get(user);
     if (!a) {
-      a = { user, running: 0, held: zero(), gpusByPool: {}, pending: 0, queued: zero() };
+      a = { user, running: 0, held: zero(), hosts: new Set(), gpusByPool: {}, pending: 0, queued: zero() };
       byUser.set(user, a);
     }
     return a;
@@ -186,6 +200,7 @@ function usageOf(snap: Snapshot, pools: Pool[], id: string): PoolUsage {
       const a = acc(job.user_name);
       a.running += 1;
       add(a.held, job);
+      for (const h of jobHosts(job)) a.hosts.add(h);
       if (job.gpus) a.gpusByPool[poolId] = (a.gpusByPool[poolId] ?? 0) + job.gpus;
     } else if (state === "PENDING") {
       if (!ids.some((p) => pendsInPool(job, snap.part_pool, p))) continue;
@@ -197,14 +212,14 @@ function usageOf(snap: Snapshot, pools: Pool[], id: string): PoolUsage {
   }
 
   const users: UserUsage[] = [];
-  for (const a of byUser.values()) {
+  for (const { hosts, ...a } of byUser.values()) {
     if (a.running === 0) continue; // queued-only users hold nothing yet
     const shares: Record<Resource, number> = {
       gpus: shareOf(totals, "gpus", a.held.gpus),
       cores: shareOf(totals, "cores", a.held.cores),
       mem: shareOf(totals, "mem", a.held.memMb),
     };
-    users.push({ ...a, shares, dominant: dominantOf(shares, unit) });
+    users.push({ ...a, nodes: hosts.size, shares, dominant: dominantOf(shares, unit) });
   }
   users.sort(compareUsers);
   return { id, pools, totals, unit, users, pendingJobs };

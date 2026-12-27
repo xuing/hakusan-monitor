@@ -29,10 +29,32 @@ describe("buildRequestCommand", () => {
     // 16 x 8 = 128 CPUs and was rejected; -n 1 -c 8 got 8 (2026-10-01)
     expect(buildRequestCommand({ ...base, partition: "DEF", coreCount: 8 })).toBe("salloc -p DEF -n 1 -c 8");
     // multi-node partitions take N tasks, replacing the overflow -n
-    expect(buildRequestCommand({ ...base, partition: "SMALL", coreCount: 512, multiNode: true }))
+    expect(buildRequestCommand({ ...base, partition: "SMALL", coreCount: 512, coresAsTasks: true }))
       .toBe("salloc -p SMALL -n 512");
     expect(buildRequestCommand({ ...base, partition: "VM-CPU", requiredFlags: ["-n 31"], coreCount: 8 }))
       .toBe("salloc -p VM-CPU -n 1 -c 8");
+  });
+
+  it("says -N 1 where Slurm could split the default, and only there", () => {
+    const base = {
+      partition: "VM-CPU", pinOneNode: true, forcedInteractiveSeconds: null, mode: "interactive" as const,
+      pty: false, ptyTime: "", scriptFile: "job.sh",
+    };
+    // --test-only, 2026-12-27: flagless -> spcc-cld-[06,09-10], -N 1 -> spcc-cld-13
+    expect(buildRequestCommand(base)).toBe("salloc -p VM-CPU -N 1");
+    expect(buildRequestCommand({ ...base, memValue: "400G" })).toBe("salloc -p VM-CPU -N 1 --mem=400G");
+    // -n 31 alone -> spcc-cld-[06,09-10]
+    expect(buildRequestCommand({ ...base, requiredFlags: ["-n 31"] })).toBe("salloc -p VM-CPU -n 31 -N 1");
+    // one task cannot split
+    expect(buildRequestCommand({ ...base, coreCount: 8 })).toBe("salloc -p VM-CPU -n 1 -c 8");
+    // a chosen -N replaces it, and one task cannot cover two nodes
+    expect(buildRequestCommand({ ...base, nodeCount: 2 })).toBe("salloc -p VM-CPU -N 2");
+    expect(buildRequestCommand({ ...base, nodeCount: 2, coreCount: 16 })).toBe("salloc -p VM-CPU -N 2 -n 16");
+    expect(buildRequestCommand({ ...base, nodeCount: 1, coreCount: 16 })).toBe("salloc -p VM-CPU -N 1 -n 1 -c 16");
+    // a GPU layout names its own -N
+    expect(buildRequestCommand({ ...base, partition: "GPU-L", requiredFlags: ["-N 2", "--gres=gpu:2"] })).toBe("salloc -p GPU-L -N 2 --gres=gpu:2");
+    // cores beyond one node are meant to spread
+    expect(buildRequestCommand({ ...base, partition: "GPU-L", coresAsTasks: true, coreCount: 208 })).toBe("salloc -p GPU-L -n 208");
   });
 
   it("keeps walltime for batch and builds the requested script path", () => {

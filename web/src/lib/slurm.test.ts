@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fmtCapMem } from "./policy-hints";
 import {
   allowsMultiNode,
+  coresAsTasks,
   defaultRequestSec,
   effectiveJobMemGb,
   effectiveMemPerNodeGb,
@@ -9,6 +10,7 @@ import {
   interactiveForcedLabel,
   interactiveForcedSec,
   minutesToSlurmTime,
+  pinsOneNode,
 } from "./slurm";
 import type { PolicySnapshot } from "@/types/snapshot";
 
@@ -41,10 +43,36 @@ describe("effective memory ceilings", () => {
     // live QoS small = cpu=768,mem=4.50T, no node= term; a 512-core SMALL
     // job ran on 20 nodes (2026-10-01). Only the QoS memory total binds.
     expect(effectiveJobMemGb({ maxCores: 768, maxMemGb: 4608 }, 1543224)).toBe(4608);
-    expect(allowsMultiNode({ maxCores: 768, maxMemGb: 4608 }, 256)).toBe(true);
-    // VM-CPU: no node limit either, but 32 cores fit one 32-core node
-    expect(allowsMultiNode({ maxCores: 32, maxMemGb: 458 }, 32)).toBe(false);
-    expect(allowsMultiNode({ maxCores: 64, maxNodes: 1 }, 256)).toBe(false);
+    expect(allowsMultiNode({ maxCores: 768, maxMemGb: 4608 }, 124)).toBe(true);
+    expect(allowsMultiNode({ maxCores: 64, maxNodes: 1 }, 124)).toBe(false);
+  });
+
+  it("a core cap that fits one node does not keep a job on it", () => {
+    // VM-CPU, QoS cpu=32,mem=458G on 42 nodes of 32 cores. This expected
+    // false until 2026-12-27, when job 1341886 (32 tasks) was found on
+    // spcc-cld-[06,10] and --test-only put a flagless job on three nodes
+    expect(allowsMultiNode({ maxCores: 32, maxMemGb: 458 }, 42)).toBe(true);
+    // VM-LM: the same kind of QoS, but the partition is one node
+    expect(allowsMultiNode({ maxCores: 96, maxMemGb: 3666 }, 1)).toBe(false);
+  });
+
+  it("spells cores as tasks only where the cap needs more than one node", () => {
+    expect(coresAsTasks({ maxCores: 768 }, 256)).toBe(true);
+    expect(coresAsTasks({ maxCores: 32 }, 32)).toBe(false);
+    expect(coresAsTasks({ maxCores: 64, maxNodes: 1 }, 256)).toBe(false);
+  });
+
+  it("keeps on one node a default Slurm could split", () => {
+    const vm = { nodes: 42, coresPerNode: 32 };
+    expect(pinsOneNode({ maxCores: 32 }, vm, false, 32)).toBe(true);
+    expect(pinsOneNode({ maxCores: 32 }, vm, false, 1)).toBe(false);              // one task cannot split
+    expect(pinsOneNode({ maxCores: 32 }, vm, false, 0)).toBe(false);              // default not known
+    expect(pinsOneNode({ maxCores: 32, maxNodes: 1 }, vm, false, 32)).toBe(false); // the QoS keeps it already
+    expect(pinsOneNode({ maxCores: 96 }, { nodes: 1, coresPerNode: 96 }, false, 96)).toBe(false);
+    expect(pinsOneNode({ maxCores: 768 }, { nodes: 124, coresPerNode: 256 }, false, 256)).toBe(false); // SMALL is meant to spread
+    // GPU-LA job 428579: 26 cores, 1 GPU asked, 2 GPUs on 2 nodes given
+    expect(pinsOneNode({ maxCores: 208 }, { nodes: 10, coresPerNode: 52 }, true, 26)).toBe(true);
+    expect(pinsOneNode({ maxCores: 26, maxNodes: 1 }, { nodes: 10, coresPerNode: 52 }, true, 26)).toBe(false);
   });
 
   it("scales the job-total ceiling by maxNodes", () => {

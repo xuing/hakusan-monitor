@@ -8,7 +8,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useLive } from "@/hooks/live-context";
 import { useApi } from "@/hooks/use-api";
 import { useNow } from "@/hooks/use-now";
-import { coresText, poolTitle, useT } from "@/i18n";
+import { coresText, nodesText, poolTitle, useT } from "@/i18n";
 import { api } from "@/lib/api";
 import { waitText } from "@/lib/analytics-format";
 import { clusterClock, fmtEpoch } from "@/lib/cluster-time";
@@ -383,7 +383,7 @@ function NodesTab({ snap, query, poolFilter }: { snap: Snapshot; query: string; 
       >
         <div className="flex items-center justify-between text-xs">
           <h2 className="font-bold text-foreground">{v2.explorer.nodeMatrix}</h2>
-          <span className="tnum font-mono text-muted-foreground">{filtered.length} {t("spec.nodes")}</span>
+          <span className="tnum font-mono text-muted-foreground">{nodesText(t, filtered.length)}</span>
         </div>
         <div className="space-y-4">
           {byPool.map(([pid, list]) => {
@@ -582,7 +582,7 @@ function PartitionsTab({
                       )}
                     </div>
                     <p className="mt-0.5 text-xs text-muted-foreground">
-                      {part.available_nodes}/{part.nodes} {t("spec.nodes")} ·{" "}
+                      {part.available_nodes}/{nodesText(t, part.nodes)} ·{" "}
                       {isGpu && part.gpu
                         ? `${part.gpu.free}/${part.gpu.total} GPU`
                         : coresText(t, part.cpus.free)}

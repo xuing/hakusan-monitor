@@ -7,7 +7,7 @@ import { POOL_BORDER, POOL_DOT, POOL_RING, POOL_TEXT } from "@/components/common
 import { UnitBlocks } from "@/components/common/unit-blocks";
 import { barCells } from "@/lib/unit-cells";
 import { Card, CardContent } from "@/components/ui/card";
-import { poolTitle, type TFn } from "@/i18n";
+import { coresText, nodesText, poolTitle, type TFn } from "@/i18n";
 import { unschedulableCores } from "@/lib/derive";
 import { fmtMB, nf } from "@/lib/format";
 import type { GpuAvailabilitySegment } from "@/lib/gpu-availability";
@@ -65,7 +65,7 @@ export function PoolCard({ pool, snap, t }: { pool: Pool; snap: Snapshot; t: TFn
                 every big number on this card counts GPUs — state the pool's GPU
                 total here so "20" never reads as a node count. */}
             <span className="text-xs text-muted-foreground">
-              {pool.nodes} {t("spec.nodes")}
+              {nodesText(t, pool.nodes)}
               {isGpu && pool.gpu ? ` · ${nf(pool.gpu.total)} ${t("unit.gpu")}` : ""}
               {" · "}
               {/* node memory, worded apart from the cards' own */}
@@ -122,7 +122,7 @@ export function PoolCard({ pool, snap, t }: { pool: Pool; snap: Snapshot; t: TFn
                 reserved={cpuHeld.reserved}
                 down={cpuHeld.down}
                 total={total}
-                unit={t("unit.cores")}
+                amount={(n) => coresText(t, n)}
                 cells={cells}
                 className={cn("mt-2 w-full", i === 0 ? "hidden sm:flex" : "sm:hidden")}
               />

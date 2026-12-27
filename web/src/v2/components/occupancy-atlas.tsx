@@ -6,12 +6,12 @@ import { durText, poolTitle, useT } from "@/i18n";
 import { clusterMs } from "@/lib/cluster-time";
 import { compressHostlist, groupDownNodes, type DownTone } from "@/lib/down-groups";
 import { nf } from "@/lib/format";
+import { unitText, usageTiles } from "@/lib/occupancy-tiles";
 import { groupUsage } from "@/lib/user-usage";
 import { cn } from "@/lib/utils";
 import { useIdentity } from "@/v2/context/identity-context";
 import { useInspector } from "@/v2/context/inspector-context";
 import { fmtV2, useV2Copy } from "@/v2/copy";
-import { buildUsageTiles, formatUnitAmount } from "@/v2/lib/usage-tiles";
 
 const DOWN_DOT: Record<DownTone, string> = {
   fault: "bg-bad",
@@ -60,7 +60,7 @@ export function OccupancyAtlas() {
                     <span className="font-semibold text-foreground">
                       {title}{" "}
                       <span className="tnum font-normal text-muted-foreground">
-                        · {formatUnitAmount(usage.unit, usage.totals[usage.unit], t)}
+                        · {unitText(usage.unit, usage.totals[usage.unit], t)}
                       </span>
                     </span>
                     {usage.pendingJobs > 0 && (
@@ -70,13 +70,12 @@ export function OccupancyAtlas() {
                     )}
                   </div>
                   <OccupancyMap
-                    tiles={buildUsageTiles(usage, snap, t)}
+                    tiles={usageTiles(usage, snap, t)}
                     ariaLabel={title}
                     restLabel={(n, amount) => ({
                       label: t("users.others", { n }),
-                      amount: formatUnitAmount(usage.unit, amount, t),
+                      amount: unitText(usage.unit, amount, t),
                     })}
-                    nodeWord={t("spec.nodes")}
                     multiLabel={t("users.multiGpu")}
                     onPick={(tile) => {
                       if (tile.label) openUser(tile.label);

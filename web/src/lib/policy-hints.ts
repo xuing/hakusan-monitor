@@ -2,7 +2,7 @@
 // Single source for the Overview quick-request box AND the Partitions page —
 // these two used to carry diverging copies (different limit formats, different
 // user-limit chip layouts). Any policy hint shown to users must come from here.
-import { coresText, wallText, type TFn } from "@/i18n";
+import { coresText, nodesText, wallText, type TFn } from "@/i18n";
 import { cleanCpuProbeRaw, type CpuProbeRow, type CpuProbeState } from "@/lib/cpu-probes";
 import { nf } from "@/lib/format";
 import { maxJobGpus, type GpuNodeShape } from "@/lib/gpu-layout";
@@ -85,7 +85,7 @@ export function fmtPolicyLimit(cap: PartitionCap, isGpu: boolean, t: TFn, partit
   }
   const memGb = effectiveJobMemGb(cap, nodeMemMb, nodeCores ?? shape?.cores);
   if (memGb) parts.push(fmtCapMem(memGb));
-  if (cap.maxNodes) parts.push(`${nf(cap.maxNodes)} ${t(cap.maxNodes === 1 ? "spec.nodeSingle" : "spec.nodes")}`);
+  if (cap.maxNodes) parts.push(nodesText(t, cap.maxNodes));
   if (cap.wall) {
     // the QOS wall only binds sbatch; salloc gets a plugin-forced walltime —
     // showing "7d" alone reads as a promise interactive can't keep
@@ -102,7 +102,7 @@ export function fmtPolicyLimit(cap: PartitionCap, isGpu: boolean, t: TFn, partit
  *  without it, the QoS gres cap. */
 function fmtGpuLimit(cap: PartitionCap, shape?: GpuNodeShape) {
   if (shape && shape.gpus > 0) {
-    const n = maxJobGpus(cap, shape, allowsMultiNode(cap, shape.cores));
+    const n = maxJobGpus(cap, shape, allowsMultiNode(cap, shape.count));
     return n > 0 ? `${n} GPU` : "";
   }
   return cap.maxGpus ? `${cap.maxGpus} GPU` : "";

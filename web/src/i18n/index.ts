@@ -6,6 +6,7 @@ export {
   loadLang,
   coresText,
   durText,
+  nodesText,
   poolLabel,
   poolTitle,
   reasonDescription,

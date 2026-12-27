@@ -16,7 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useLive } from "@/hooks/live-context";
-import { poolTitle, useT } from "@/i18n";
+import { nodesText, poolTitle, useT } from "@/i18n";
 import { getSite } from "@/lib/site";
 import { partitionOrderRank } from "@/lib/site";
 import { useInspector } from "@/v2/context/inspector-context";
@@ -246,7 +246,7 @@ export function CommandPalette({ open, onOpenChange }: CommandPaletteProps) {
                         {p.name}
                       </span>
                       <span className="tnum text-muted-foreground">
-                        {p.available_nodes}/{p.nodes} {t("spec.nodes")}
+                        {p.available_nodes}/{nodesText(t, p.nodes)}
                       </span>
                     </button>
                   ))}

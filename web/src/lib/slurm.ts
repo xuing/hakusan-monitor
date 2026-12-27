@@ -85,14 +85,36 @@ export function effectiveJobMemGb(cap: PartitionCap, nodeMemMb?: number, nodeCor
   return Math.min(...limits);
 }
 
-/** Can a job in this partition span nodes? An absent maxNodes means the QoS
- *  sets no node limit (SMALL: cpu=768,mem=4.50T — a 512-core job ran on 20
- *  nodes), NOT "one node". Without a node limit, a core cap that fits on one
- *  node (VM-CPU: 32 cores on 32-core nodes) still keeps jobs single-node. */
-export function allowsMultiNode(cap: PartitionCap, coresPerNode?: number): boolean {
-  if (cap.maxNodes) return cap.maxNodes > 1;
-  if (!cap.maxCores || !coresPerNode) return true;
-  return cap.maxCores > coresPerNode;
+/** Can Slurm put one job on several nodes here? Yes, unless the QoS caps the
+ *  nodes at one or the partition has a single node. An absent maxNodes means
+ *  no node limit, NOT "one node", and a core cap that fits one node does not
+ *  change that: Slurm fills part-used nodes first and splits the tasks over
+ *  them. Measured 2026-12-27 on VM-CPU (32-core cap, 32-core nodes, no node
+ *  limit): job 1341886 runs its 32 tasks as 28 + 4 on spcc-cld-[06,10], and
+ *  `sbatch --test-only -p VM-CPU` answers spcc-cld-[06,09-10] with 34 nodes
+ *  idle (vm-cpu.fixtures.ts). How a core count is spelled is another
+ *  question: coresAsTasks. */
+export function allowsMultiNode(cap: PartitionCap, partitionNodes?: number): boolean {
+  return (cap.maxNodes || Infinity) > 1 && (partitionNodes || Infinity) > 1;
+}
+
+/** How the quick request spells a core count: true = `-n N`, N tasks Slurm
+ *  may spread (a cap above one node's cores needs them: SMALL, 768 cores on
+ *  256-core nodes); false = `-n 1 -c N`, one task, which stays on one node.
+ *  VM-CPU, 2026-12-27: `-n 8` -> spcc-cld-[06,09], `-n 1 -c 8` -> spcc-cld-09. */
+export function coresAsTasks(cap: PartitionCap, coresPerNode?: number): boolean {
+  if (!allowsMultiNode(cap)) return false;
+  return !cap.maxCores || !coresPerNode || cap.maxCores > coresPerNode;
+}
+
+/** Does the quick request keep its default on one node with `-N 1`? Where the
+ *  default is one node's worth (the core cap fits a node, or it is a one-GPU
+ *  request) but nothing stops Slurm from splitting the plugin's tasks; a
+ *  single task cannot split. A split GPU job also takes a GPU on every node:
+ *  job 428579 (2026-07-14) asked GPU-LA for 26 cores and 1 GPU and got 2
+ *  A100s on spcc-a100g[04,07]. `defaultTasks`: 0 = not known, no pin. */
+export function pinsOneNode(cap: PartitionCap, shape: { nodes?: number; coresPerNode?: number }, isGpu: boolean, defaultTasks: number): boolean {
+  return defaultTasks > 1 && allowsMultiNode(cap, shape.nodes) && (isGpu || !coresAsTasks(cap, shape.coresPerNode));
 }
 
 /** Every node of the partition is down or drained: it is in maintenance. */

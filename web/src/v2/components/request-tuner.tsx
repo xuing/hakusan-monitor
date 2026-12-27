@@ -21,7 +21,9 @@ import {
   jobSizeText,
   layoutPlacementLabel,
   missingText,
+  nodeChoices,
   nodeFreeText,
+  nodePinText,
   resourceParts,
   resourceText,
 } from "@/components/common/verdict-text";
@@ -37,7 +39,7 @@ import {
   liveCpuStart,
   type CpuProbeState,
 } from "@/lib/cpu-probes";
-import { defaultRequestFit, singleNodeCoreFlag } from "@/lib/default-request";
+import { singleNodeCoreFlag } from "@/lib/default-request";
 import { coresPerNode, poolCapacity } from "@/lib/derive";
 import { fmtDur } from "@/lib/format";
 import { gpuFitSnapshot, slotContenders, type GpuBackfillTipData, type GpuFitInfo } from "@/lib/gpu-fit";
@@ -46,7 +48,7 @@ import { gpuStartCount, gpuStatus, layoutFit } from "@/lib/gpu-partition";
 import { licenseBusy, licensePlan } from "@/lib/licenses";
 import { cpuProbeDetail, cpuProbeLabel, cpuProbeTone, fmtPolicyLimit, policyLimitRows } from "@/lib/policy-hints";
 import { poolContenders, queueModel, type Waiter } from "@/lib/queue";
-import { buildRequestCommand, shouldShowGapShell } from "@/lib/request-command";
+import { buildRequestCommand, carriesNodePin, shouldShowGapShell, spellsTasks } from "@/lib/request-command";
 import {
   fmtGb,
   fmtGbNear,
@@ -70,7 +72,6 @@ import {
   minutesToSlurmTime,
   parseWalltimeSec,
   partitionCap,
-  partitionDefaultRequest,
   partitionDefaults,
   partitionDown,
   partitionPolicy,
@@ -114,7 +115,7 @@ export function RequestTuner({
     count: pool.nodes,
   };
   const layouts = isGpu
-    ? gpuLayouts(cap, gpuShape, allowsMultiNode(cap, gpuShape.cores)).layouts
+    ? gpuLayouts(cap, gpuShape, allowsMultiNode(cap, gpuShape.count)).layouts
     : [];
   const defaultGpuKey = preferMultiGpu
     ? (layouts.find((l) => l.gpus > 1)?.key ?? "1")
@@ -161,7 +162,12 @@ export function RequestTuner({
     gpusPerNode: selectedPart?.spec.gpu_per_node ?? 0,
   };
   const baseLimits = requestLimits(partition, snap.policy, limitShape, isGpu);
-  const multiNodePolicy = baseLimits.multiNode;
+  const coreCountRaw = withinCapInt(cores, cap.maxCores, cap.minCores);
+  const nodeLimit = requestLimits(partition, snap.policy, limitShape, isGpu, coreCountRaw).maxNodes;
+  const nodeCount = nodeLimit > 0 ? withinCapInt(nodes, nodeLimit) : 0;
+  const coreCount = nodeCount && coreCountRaw && coreCountRaw < nodeCount ? 0 : coreCountRaw;
+  // -n N (tasks, which may spread) or -n 1 -c N (one node)
+  const asTasks = spellsTasks(baseLimits.coresAsTasks, nodeCount);
 
   const layout = layouts.length > 1 ? layouts.find((l) => l.key === gpuKey) ?? null : null;
   const multiGpu = !!layout && layout.gpus > 1;
@@ -171,14 +177,13 @@ export function RequestTuner({
   const memRaw = mem.trim();
   const normalizedMem = normalizeMem(memRaw);
   const parsedMemMb = normalizedMem ? parseMemoryInputMb(normalizedMem) : 0;
-  const nodeShape = { cores: perNodeCoreCount, memMb: pool.mem_per_node };
-  const defaultFit = defaultRequestFit(partitionDefaultRequest(partition, snap.policy), nodeShape);
+  const defaultFit = baseLimits.defaultFit;
   const overflowExtraGpus = isGpu && defaultFit
     ? (partitionDefaults(partition, snap.policy).gpus_per_node ?? 0) * Math.max(0, defaultFit.nodesNeeded - 1)
     : 0;
   const singleNodeFlag = singleNodeCoreFlag(defaultFit);
 
-  const effMemGb = baseLimits.maxMemGb;
+  const effMemGb = requestLimits(partition, snap.policy, limitShape, isGpu, coreCount, nodeCount).maxMemGb;
   const maxMemMb = effMemGb ? effMemGb * 1024 : 0;
   const memTooHigh = parsedMemMb > 0 && maxMemMb > 0 && parsedMemMb > maxMemMb;
   const memValue = normalizedMem && !memTooHigh ? normalizedMem : "";
@@ -191,11 +196,6 @@ export function RequestTuner({
 
   const contenders = isGpu ? poolContenders(snap, pool.id) : [];
   const limitRows = policyLimitRows(policy, groupRunning, t);
-
-  const coreCountRaw = withinCapInt(cores, cap.maxCores, cap.minCores);
-  const nodeLimit = requestLimits(partition, snap.policy, limitShape, isGpu, coreCountRaw).maxNodes;
-  const nodeCount = nodeLimit > 0 ? withinCapInt(nodes, nodeLimit) : 0;
-  const coreCount = nodeCount && coreCountRaw && coreCountRaw < nodeCount ? 0 : coreCountRaw;
 
   const wallSec = wallLabelSec(cap.wall);
   const timeSel = time.trim() && (!wallSec || parseWalltimeSec(time) <= wallSec) ? time : "";
@@ -234,9 +234,12 @@ export function RequestTuner({
   const defaultGpuBlocked = Boolean(isGpu && gpuFit && gpuFit.rawFree > 0 && gpuFit.schedulable <= 0);
   const showGpuFitDetails = Boolean(defaultGpuBlocked && !memValue);
 
+  // the -N the command carries: the one chosen, or the pin nobody chose
+  const nodePinned = !multiGpu && carriesNodePin({ pinOneNode: baseLimits.pinOneNode, nodeCount, coreCount });
+  const askedNodes = nodeCount || (nodePinned ? 1 : 0);
   const cpuLive = (sec: number | undefined) => liveCpuStart(snap, partition, {
     cores: coreCount || (overflowPinned ? defCores : 0),
-    nodes: nodeCount,
+    nodes: askedNodes,
     memMb: memOverrideMb,
     timeSec: sec,
   });
@@ -270,7 +273,7 @@ export function RequestTuner({
             tone: cpuState === "now" ? "ok" : "warn",
             label: startsLabel(cpuState === "now"),
             detail: cpuState === "queued"
-              ? cpuQueueDetail(snap, pool, selectedPart, { nodeCount, coreCount, multiNode: multiNodePolicy }, t)
+              ? cpuQueueDetail(snap, pool, selectedPart, { nodeCount, coreCount, spread: asTasks && askedNodes !== 1 }, t)
               : "",
           }
         : null;
@@ -295,7 +298,8 @@ export function RequestTuner({
     ),
     nodeCount: multiGpu ? undefined : nodeCount,
     coreCount: multiGpu ? undefined : coreCount,
-    multiNode: multiNodePolicy,
+    coresAsTasks: baseLimits.coresAsTasks,
+    pinOneNode: baseLimits.pinOneNode,
     memValue: multiGpu ? undefined : memValue,
     timeValue: timeSel,
     forcedInteractiveSeconds: forcedSec,
@@ -305,15 +309,18 @@ export function RequestTuner({
     scriptFile: script,
   });
 
-  const multiNodeCpuPolicy = !isGpu && multiNodePolicy && !nodeCount;
-  const placedNodes = multiNodeCpuPolicy
+  // a request without -N may land on several nodes: how many now
+  const placedNodes = !isGpu && baseLimits.multiNode && !askedNodes
     ? cpuPlacedNodes(snap, partition, {
         cores: coreCount || (overflowPinned ? defCores : 0),
         memMb: memOverrideMb,
         timeSec: verdictSec,
       })
     : 0;
-  const nodeOptions = nodeLimit > 0 ? numberOptions(nodeLimit, [1, 2, 3, 4, 8, 16, 32]) : [];
+  const nodeOptions = nodeLimit > 0 ? numberOptions(nodeLimit, [1, 2, 3, 4, 8, 16, 32, ...(nodeCount ? [nodeCount] : [])]) : [];
+  // where the default is one node, "1" is that default: there is no "auto"
+  const nodeChoice = nodeCount ? String(nodeCount) : baseLimits.pinOneNode ? "1" : "";
+  const chooseNodes = (v: string) => setNodes(baseLimits.pinOneNode && v === "1" ? "" : v);
 
   const coresNow = coreCount || defCores;
   const coresPerRequestedNode = Math.max(1, Math.ceil(coresNow / (nodeCount || 1)));
@@ -385,7 +392,7 @@ export function RequestTuner({
     : null;
 
   const layoutMemMb = multiGpu && layout ? layout.coresPerGpu * layout.gpusPerNode * memPerCore : 0;
-  const coresSpread = Boolean(judged && !isGpu && !nodeCount && cpuDefaultSpreads(snap, partition, coresNow, verdictSec));
+  const coresSpread = Boolean(judged && !isGpu && cpuDefaultSpreads(snap, partition, coresNow, verdictSec, nodeCount));
   const memSpreadLinked = coresSpread && !memValue;
   const memSearchMb = !judged || layoutMemMb > 0 || !effMemGb
     ? undefined
@@ -659,7 +666,7 @@ export function RequestTuner({
         {!isGpu && (
           <TelemetryTrack
             label={t("pool.cores")}
-            flag={multiNodePolicy ? "-n" : "-c"}
+            flag={asTasks ? "-n" : "-c"}
             ariaLabel={t("pool.cores")}
             min={coreMin}
             origin={0}
@@ -707,7 +714,7 @@ export function RequestTuner({
                 </div>
                 <button
                   type="button"
-                  onClick={() => setMem(memGreenMb !== undefined && memGreenMb >= 1024 ? fmtGb(memGreenMb) : defMemLabel)}
+                  onClick={() => setMem(memGreenMb !== undefined && memGreenMb >= 1024 ? fmtGb(Math.min(memGreenMb, maxMemMb || Infinity)) : defMemLabel)}
                   className="inline-flex items-center gap-1 rounded-md border border-border bg-card px-2 py-0.5 text-xs font-medium text-primary hover:border-primary/40"
                 >
                   <Link2 className="h-3 w-3" />
@@ -874,17 +881,14 @@ export function RequestTuner({
             <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">-N</code>
           </div>
           <div className="flex flex-wrap items-center gap-1">
-            {[
-              { val: "", label: t("pool.nodesAuto") },
-              ...nodeOptions.map((n) => ({ val: String(n), label: String(n) })),
-            ].map((opt) => (
+            {nodeChoices(nodeOptions, baseLimits.pinOneNode, t).map((opt) => (
               <button
-                key={opt.val || "auto"}
+                key={opt.value || "auto"}
                 type="button"
-                onClick={() => setNodes(opt.val)}
+                onClick={() => chooseNodes(opt.value)}
                 className={cn(
                   "rounded-md border px-2 py-0.5 font-mono text-xs transition-colors",
-                  (nodeCount ? String(nodeCount) : "") === opt.val
+                  nodeChoice === opt.value
                     ? "border-primary bg-primary/10 font-semibold text-primary"
                     : "border-border bg-card text-muted-foreground hover:text-foreground",
                 )}
@@ -1059,7 +1063,7 @@ export function RequestTuner({
       {/* Policy notes + auto-pin explanation */}
       <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
         {!multiGpu && coreCount > 0 && (
-          <p>{multiNodePolicy ? t("pool.taskFlagMany") : t("pool.taskFlagOne", { tasks: partDefaults.tasks ?? defCores })}</p>
+          <p>{asTasks ? t("pool.taskFlagMany") : t("pool.taskFlagOne", { tasks: partDefaults.tasks ?? defCores })}</p>
         )}
         {defaultFit && !defaultFit.fitsOneNode && !coreCount && (
           <p>
@@ -1077,6 +1081,9 @@ export function RequestTuner({
                 ? t("pool.defaultOverflowSplitGpu", { n: defaultFit.maxCoresOnOneNode, nodes: defaultFit.nodesNeeded, gpus: overflowExtraGpus })
                 : t("pool.defaultOverflowSplit", { n: defaultFit.maxCoresOnOneNode, nodes: defaultFit.nodesNeeded })}
           </p>
+        )}
+        {nodePinned && (
+          <p>{nodePinText(overflowPinned ? defCores : partDefaults.tasks ?? defCores, isGpu ? partDefaults.gpus_per_node ?? 0 : 0, t)}</p>
         )}
         {licPlan.kind === "default" && licPlan.license && (
           <p>{t("pool.licenseAuto", { name: licPlan.license.name, free: licPlan.license.free, total: licPlan.license.total })}</p>
@@ -1307,7 +1314,7 @@ function cpuQueueDetail(
   snap: Snapshot,
   pool: Pool,
   part: Partition | undefined,
-  req: { nodeCount: number; coreCount: number; multiNode: boolean },
+  req: { nodeCount: number; coreCount: number; spread: boolean },
   t: TFn,
 ): string {
   if (!part) return "";
@@ -1315,7 +1322,7 @@ function cpuQueueDetail(
   if ((part.available_nodes ?? 0) <= 0) return t("pool.queueReasonNoNode");
   if (req.nodeCount > (part.available_nodes ?? 0)) return t("pool.queueReasonNodes");
   const cap = poolCapacity(snap, pool.id);
-  if (req.coreCount > 0 && req.coreCount > (req.multiNode ? cap.freeCores : cap.emptiestNodeFree)) {
+  if (req.coreCount > 0 && req.coreCount > (req.spread ? cap.freeCores : cap.emptiestNodeFree)) {
     return t("pool.queueReasonCores");
   }
   const ahead = poolContenders(snap, pool.id).length;

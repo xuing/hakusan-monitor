@@ -7,11 +7,12 @@ import { jobSizeText } from "@/components/common/verdict-text";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useLive } from "@/hooks/live-context";
 import { useNow } from "@/hooks/use-now";
-import { coresText, poolTitle, useT } from "@/i18n";
+import { coresText, nodesText, poolTitle, useT } from "@/i18n";
 import { fmtEpoch } from "@/lib/cluster-time";
 import { occupantsForPool } from "@/lib/derive";
 import { fmtCountdown, fmtMB, nf, parseDur } from "@/lib/format";
 import { occupancyMode } from "@/lib/occupancy-mode";
+import { unitText, usageTiles } from "@/lib/occupancy-tiles";
 import { partitionOrderRank } from "@/lib/site";
 import { isLicensePartition } from "@/lib/slurm";
 import { poolUsage } from "@/lib/user-usage";
@@ -21,7 +22,6 @@ import { RequestTuner } from "@/v2/components/request-tuner";
 import { useIdentity } from "@/v2/context/identity-context";
 import { useInspector } from "@/v2/context/inspector-context";
 import { useV2Copy } from "@/v2/copy";
-import { buildUsageTiles, formatUnitAmount } from "@/v2/lib/usage-tiles";
 
 export function InspectorDrawer() {
   const { target, close } = useInspector();
@@ -75,7 +75,7 @@ function PoolInspector({
 
   const isGpu = pool.kind === "gpu";
   const usage = poolUsage(snap, pool.id);
-  const tiles = usage ? buildUsageTiles(usage, snap, t) : [];
+  const tiles = usage ? usageTiles(usage, snap, t) : [];
   const occupants = occupantsForPool(snap, pool.id)
     .sort((a, b) => parseDur(a.time_left) - parseDur(b.time_left));
   const pending = snap.jobs.filter(
@@ -98,7 +98,7 @@ function PoolInspector({
         </div>
         <SheetTitle className="text-xl font-bold tracking-tight">{poolTitle(t, pool)}</SheetTitle>
         <SheetDescription className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-          <span>{pool.nodes} {t("spec.nodes")}</span>
+          <span>{nodesText(t, pool.nodes)}</span>
           {isGpu && pool.gpu && <span className="tnum">{nf(pool.gpu.total)} {t("unit.gpu")}</span>}
           <span className="tnum">{coresText(t, pool.cores.total)}</span>
           <span className="tnum">{t("pool.headMem", { mem: fmtMB(pool.mem_per_node) })}</span>
@@ -141,19 +141,18 @@ function PoolInspector({
               <section className="space-y-2">
                 <div className="flex items-center justify-between text-xs text-muted-foreground">
                   <span className="font-medium text-foreground">{v2.inspector.allocationMap}</span>
-                  <span className="tnum">{formatUnitAmount(usage.unit, usage.totals[usage.unit], t)}</span>
+                  <span className="tnum">{unitText(usage.unit, usage.totals[usage.unit], t)}</span>
                 </div>
                 <OccupancyMap
                   tiles={tiles}
                   ariaLabel={poolTitle(t, pool)}
-                  restLabel={(n, amount) => ({ label: t("users.others", { n }), amount: formatUnitAmount(usage.unit, amount, t) })}
-                  nodeWord={t("spec.nodes")}
+                  restLabel={(n, amount) => ({ label: t("users.others", { n }), amount: unitText(usage.unit, amount, t) })}
                   multiLabel={t("users.multiGpu")}
                   onPick={(tile) => {
                     if (tile.label) openUser(tile.label);
                   }}
                   highlight={me ? (tile) => tile.kind === "user" && tile.label === me : undefined}
-                  {...occupancyMode(pool, snap)}
+                  {...occupancyMode(pool)}
                   className="max-h-72"
                 />
               </section>

@@ -1,7 +1,10 @@
 import { expandHostlist, partitionNodes } from "@/lib/derive";
 import { selectNodes, switchTable, type NodeRequest, type Switch, type Take } from "@/lib/node-select";
 import { partitionRooms, queueModel } from "@/lib/queue";
-import { allowsMultiNode, partitionCap, requestEndsAt } from "@/lib/slurm";
+import { singleNodeCoreFlag } from "@/lib/default-request";
+import { buildRequestCommand, spellsTasks } from "@/lib/request-command";
+import { requestLimits } from "@/lib/request-limits";
+import { coresAsTasks, partitionCap, requestEndsAt } from "@/lib/slurm";
 import type { CpuSubmitProbe, Pool, Snapshot } from "@/types/snapshot";
 
 export type CpuProbeState = "now" | "queued" | "failed" | "unknown";
@@ -25,7 +28,7 @@ export function cpuProbeRows(pool: Pool, snap: Snapshot): CpuProbeRow[] {
 }
 
 function cpuProbeRow(partition: string, probe: CpuSubmitProbe | null, snap: Snapshot): CpuProbeRow {
-  const base = { partition, probe, cores: probe?.processors || 0, command: `salloc -p ${partition}` };
+  const base = { partition, probe, cores: probe?.processors || 0, command: starterRequest(snap, partition).command };
   return { ...base, state: cpuStartState(base, snap) };
 }
 
@@ -83,10 +86,39 @@ function switchesOf(snap: Snapshot): Switch[] {
   return table;
 }
 
-/** The request as Slurm reads it. Flagless: the submit plugin's tasks and
- *  cores. With a core count: `-n N` where the partition lets a job span
- *  nodes, else `-n 1 -c N` (request-command.ts). Memory: --mem per node, or
- *  DefMemPerCPU per CPU. */
+/** The quick request before a field is touched: the partition's own
+ *  defaults, kept on one node where Slurm could split them or where they
+ *  overflow a node (request-limits.ts pinOneNode). Every page that states a
+ *  CPU partition's command or its verdict reads this. */
+export interface StarterRequest {
+  /** cores the command names (`-n`); 0 = the plugin's default */
+  cores: number;
+  /** the -N it carries; 0 = none */
+  nodes: number;
+  command: string;
+}
+
+export function starterRequest(snap: Snapshot, partition: string): StarterRequest {
+  const nodes = partitionNodes(snap.nodes, partition);
+  const { defaultFit, pinOneNode } = requestLimits(partition, snap.policy, {
+    nodes: nodes.length, coresPerNode: maxNodeCores(snap, partition),
+    memPerNodeMb: Math.max(0, ...nodes.map((n) => n.real_memory)), gpusPerNode: 0,
+  }, false);
+  const overflow = singleNodeCoreFlag(defaultFit);
+  return {
+    cores: overflow ? defaultFit!.maxCoresOnOneNode : 0,
+    nodes: pinOneNode ? 1 : 0,
+    command: buildRequestCommand({
+      partition, requiredFlags: overflow ? [overflow] : [], pinOneNode,
+      forcedInteractiveSeconds: null, mode: "interactive", pty: false, ptyTime: "", scriptFile: "",
+    }),
+  };
+}
+
+/** The request as Slurm reads it. No core count: the submit plugin's tasks
+ *  and cores. With one: `-n N` or `-n 1 -c N`, as the command spells it
+ *  (request-command.ts spellsTasks). Memory: --mem per node, or DefMemPerCPU
+ *  per CPU. */
 function newRequest(snap: Snapshot, partition: string, req: CpuRequest): NodeRequest | null {
   const d = snap.policy?.partition_defaults?.[partition];
   if (!d?.cores) return null;
@@ -97,7 +129,7 @@ function newRequest(snap: Snapshot, partition: string, req: CpuRequest): NodeReq
   if (!req.cores) {
     tasks = d.tasks || d.cores;
     cpt = Math.max(1, Math.floor(d.cores / tasks));
-  } else if (allowsMultiNode(cap, maxNodeCores(snap, partition))) {
+  } else if (spellsTasks(coresAsTasks(cap, maxNodeCores(snap, partition)), req.nodes)) {
     tasks = cores;
     cpt = 1;
   } else {
@@ -181,10 +213,12 @@ export function cpuPlacedNodes(snap: Snapshot, partition: string, req: CpuReques
   return placeNow(snap, partition, req)?.length ?? 0;
 }
 
-/** True when the default-memory request for `cores` (no -N, no --mem) would
- *  land on more than one node: each node then gets DefMemPerCPU x the cores
- *  placed there, and no one per-node --mem value describes it. */
-export function cpuDefaultSpreads(snap: Snapshot, partition: string, cores: number, timeSec?: number): boolean {
+/** True when the default memory of a request for `cores` is no one per-node
+ *  value: over several nodes, by a chosen -N or because no node holds them
+ *  all, each node gets DefMemPerCPU x the cores placed there. Slurm need not
+ *  split evenly: VM-CPU -N 2 -n 16 lands as 4 + 12 (vm-cpu.fixtures.ts). */
+export function cpuDefaultSpreads(snap: Snapshot, partition: string, cores: number, timeSec?: number, nodes = 0): boolean {
+  if (nodes) return nodes > 1;
   return (placeNow(snap, partition, { cores: Math.max(1, cores), timeSec })?.length ?? 0) > 1;
 }
 
@@ -198,10 +232,14 @@ export function cpuDefaultSpreads(snap: Snapshot, partition: string, cores: numb
 export function cpuStartState(row: Pick<CpuProbeRow, "partition" | "probe">, snap: Snapshot): CpuProbeState {
   const probedAt = snap.cpu_submit_probes_generated_at || snap.generated_at;
   const probed = cpuProbeState(row.probe, probedAt, snap.generated_at, cpuProbeMaxAge(snap));
-  if (probed === "failed") return probed;
+  const starter = starterRequest(snap, row.partition);
+  // a refusal of the flagless probe holds for the same defaults on one node,
+  // not for a starter cut to fit it: VM-LM's 96 cores at 39300 MB were
+  // refused, its -n 95 taken (2026-07-29)
+  if (probed === "failed" && !starter.cores) return probed;
   // a full group cap is live fact; the probe may predate it
   if (groupFull(snap, row.partition)) return "queued";
-  return liveCpuStart(snap, row.partition) ?? probed;
+  return liveCpuStart(snap, row.partition, starter) ?? (probed === "failed" ? "unknown" : probed);
 }
 
 function cpuProbeMaxAge(snap: Snapshot) {

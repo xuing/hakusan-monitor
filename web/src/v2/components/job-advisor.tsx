@@ -129,7 +129,7 @@ export function JobAdvisor({
             memMb: pool.mem_per_node,
             count: pool.nodes,
           };
-          const layouts = gpuLayouts(cap, gpuShape, allowsMultiNode(cap, gpuShape.cores)).layouts;
+          const layouts = gpuLayouts(cap, gpuShape, allowsMultiNode(cap, gpuShape.count)).layouts;
           if (gpuFilter === "multi" && !layouts.some((l) => l.gpus > 1)) continue;
 
           const holdSec = interactiveForcedSec(partition, snap.policy) ?? wallLabelSec(cap.wall);

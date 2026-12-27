@@ -16,6 +16,9 @@
  * books twice the hardware — so the check is generic and data-driven: when a
  * future config change breaks another partition the same way, the card says so
  * on its own.
+ *
+ * A default that fits one node can still be split over several, and so can
+ * the reduced one: request-limits.ts pinOneNode adds the `-N 1` for that.
  */
 import type { GpuDefaultRequest } from "@/lib/gpu-availability";
 
@@ -63,8 +66,10 @@ export function defaultRequestFit(request: GpuDefaultRequest, node: NodeShape): 
   };
 }
 
-/** The `-n` that pins the default request to a single node, or "" when the
- *  default already fits (nothing to add) or no node can host even one task. */
+/** The `-n` that cuts the default request to what a single node holds, or ""
+ *  when the default already fits (nothing to add) or no node can host even
+ *  one task. It does not keep the job there: `-p VM-CPU -n 31` was placed on
+ *  spcc-cld-[06,09-10] (2026-12-27), so it goes with an `-N 1`. */
 export function singleNodeCoreFlag(fit: DefaultRequestFit | null): string {
   if (!fit || fit.fitsOneNode || fit.maxCoresOnOneNode <= 0) return "";
   return `-n ${fit.maxCoresOnOneNode}`;

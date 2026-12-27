@@ -1,6 +1,6 @@
 // The words for a partition verdict, the same on the Overview and the
 // Partitions page: one label per state, one sentence per reason.
-import { coresText, type TFn } from "@/i18n";
+import { coresText, nodesText, type TFn } from "@/i18n";
 import type { TranslationKey } from "@/i18n/en";
 import { clusterDayOffset } from "@/lib/cluster-time";
 import { clockOf, fmtAt, fmtMB, nf } from "@/lib/format";
@@ -82,16 +82,51 @@ export function fmtMemRaw(mb: number) {
   return `${nf(Math.max(0, Math.round(mb)))}M`;
 }
 
-/** A pending or running job's size: "1 GPU · 26 cores · 250 GiB · 1 nodes". */
-export function jobSizeText(job: { gpus: number; cpus: number; mem_mb?: number; min_memory_mb?: number; node_count?: number }, t: TFn, withNodes = false) {
+interface JobSize {
+  gpus: number;
+  cpus: number;
+  mem_mb?: number;
+  min_memory_mb?: number;
+  /** a RawJob's node count, or an Occupant's */
+  node_count?: number;
+  nodes?: number;
+}
+
+const jobNodes = (job: JobSize) => job.node_count ?? job.nodes ?? 0;
+
+/** A pending or running job's size: "1 GPU · 26 cores · 250 GiB". The figures
+ *  are the job's total, so a job on several nodes always says how many
+ *  ("32 cores · 458 GiB · 2 nodes"); `withNodes` also says "1 node". */
+export function jobSizeText(job: JobSize, t: TFn, withNodes = false) {
   const parts = [];
   const mem = job.mem_mb ?? job.min_memory_mb ?? 0;
   if (job.gpus > 0) parts.push(`${job.gpus} ${t("unit.gpu")}`);
   if (job.cpus > 0) parts.push(coresText(t, job.cpus));
   if (mem > 0) parts.push(fmtMB(mem));
-  if (withNodes && (job.node_count ?? 0) > 0) parts.push(`${job.node_count} ${t("spec.nodes")}`);
+  if (jobNodes(job) > (withNodes ? 0 : 1)) parts.push(nodesText(t, jobNodes(job)));
   return parts.join(" · ") || "—";
 }
+
+/** A job as listed under one of its nodes: a job on several nodes holds only
+ *  part of its size here, so the total is said to be one ("32 cores · 458 GiB
+ *  across 2 nodes" under spcc-cld-10, where job 1341886 holds 4 cores). */
+export function jobOnNodeText(job: JobSize, t: TFn) {
+  const n = jobNodes(job);
+  if (n <= 1) return jobSizeText(job, t);
+  return t("nodes.jobTotal", { size: jobSizeText({ ...job, node_count: 1 }, t), n });
+}
+
+/** Why a command carries an -N 1 nobody chose (slurm.ts pinsOneNode).
+ *  `gpus`: the GPUs the plugin sets per node; 0 on a CPU partition. */
+export const nodePinText = (tasks: number, gpus: number, t: TFn) =>
+  gpus > 0 ? t("pool.oneNodePinGpu", { tasks, gpus }) : t("pool.oneNodePin", { tasks });
+
+/** The -N choices: "auto" leaves the count to Slurm; where the default is
+ *  pinned to one node, "1" is that default and there is no "auto". */
+export const nodeChoices = (counts: number[], pinned: boolean, t: TFn) => [
+  ...(pinned ? [] : [{ value: "", label: t("pool.nodesAuto") }]),
+  ...counts.map((n) => ({ value: String(n), label: String(n) })),
+];
 
 /** "今天 02:39" / "明天 12:15" / a date: when a release happens, in words. */
 export function dayClockLabel(iso: string, t: TFn): string {

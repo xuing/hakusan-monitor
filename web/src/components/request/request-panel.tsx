@@ -14,7 +14,7 @@ import {
   SliderValueInput,
 } from "@/components/common/range-slider";
 import { Segmented } from "@/components/common/segmented";
-import { aheadText, dayClockLabel, fmtMemRaw, gpuReasonText, gpuVerdictTag, layoutPlacementLabel } from "@/components/common/verdict-text";
+import { aheadText, dayClockLabel, fmtMemRaw, gpuReasonText, gpuVerdictTag, layoutPlacementLabel, nodeChoices, nodePinText } from "@/components/common/verdict-text";
 import { Tag } from "@/components/common/tag";
 import { PartitionTable, type PartitionAxis, type PartitionTableRow } from "@/components/request/partition-table";
 import { useLive } from "@/hooks/live-context";
@@ -31,7 +31,7 @@ import {
   liveCpuStart,
   type CpuProbeState,
 } from "@/lib/cpu-probes";
-import { defaultRequestFit, singleNodeCoreFlag } from "@/lib/default-request";
+import { singleNodeCoreFlag } from "@/lib/default-request";
 import { coresPerNode, poolCapacity } from "@/lib/derive";
 import { fmtDur } from "@/lib/format";
 import { gpuFitSnapshot } from "@/lib/gpu-fit";
@@ -41,10 +41,10 @@ import { licenseBusy, licensePlan } from "@/lib/licenses";
 import { cpuProbeDetail, cpuProbeLabel, cpuProbeTone, policyLimitRows } from "@/lib/policy-hints";
 import { poolPick } from "@/lib/pool-status";
 import { poolContenders, poolWaiters, queueModel } from "@/lib/queue";
-import { buildRequestCommand, shouldShowGapShell } from "@/lib/request-command";
+import { buildRequestCommand, carriesNodePin, shouldShowGapShell, spellsTasks } from "@/lib/request-command";
 import { requestLimits, type PoolShape } from "@/lib/request-limits";
 import { getSite } from "@/lib/site";
-import { allowsMultiNode, defaultRequestSec, interactiveForcedLabel, interactiveForcedSec, isLicensePartition, minutesToSlurmTime, parseWalltimeSec, partitionCap, partitionDefaultRequest, partitionDefaults, partitionDown, partitionPolicy, type Tone, wallLabelSec } from "@/lib/slurm";
+import { allowsMultiNode, defaultRequestSec, interactiveForcedLabel, interactiveForcedSec, isLicensePartition, minutesToSlurmTime, parseWalltimeSec, partitionCap, partitionDefaults, partitionDown, partitionPolicy, type Tone, wallLabelSec } from "@/lib/slurm";
 import { cn } from "@/lib/utils";
 import type { Partition, Pool, Snapshot } from "@/types/snapshot";
 import { DisclosureRow } from "@/components/pools/pool-card";
@@ -61,8 +61,9 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
   const nowMs = useNow();
   // Minimal starter: the pool's sample partition (site file, else Slurm's
   // default partition) with no resource flags — the submit plugin and the
-  // partition supply the defaults. Where they overflow a node,
-  // `defaultRequestFit` derives the `-n` that pins the job to one node.
+  // partition supply the defaults. Where they overflow a node, or Slurm could
+  // split them over several, request-limits adds the `-n` / `-N 1` that keeps
+  // the job on one node.
   const base = pool.sample_partition ? { partition: pool.sample_partition } : null;
   const [open, setOpen] = useState(false);
   const [whereOpen, setWhereOpen] = useState(false);
@@ -113,7 +114,18 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
     gpusPerNode: selectedPart?.spec.gpu_per_node ?? 0,
   };
   const baseLimits = requestLimits(partition, snap?.policy, limitShape, isGpu);
-  const multiNodePolicy = baseLimits.multiNode;
+  // Values outside the partition's bounds count as unset: LARGE-class QOS
+  // rejects -c under MinTRES at submit, while flagless requests are shaped
+  // up to the minimum automatically, so the default is the safe fallback.
+  // -N bounds (request-limits): multi-node CPU partitions only, never more
+  // nodes than the partition has, the QoS cores allow, or tasks to place
+  const coreCountRaw = withinCapInt(cores, cap.maxCores, cap.minCores);
+  const nodeLimit = requestLimits(partition, snap?.policy, limitShape, isGpu, coreCountRaw).maxNodes;
+  const nodeCount = nodeLimit > 0 ? withinCapInt(nodes, nodeLimit) : 0;
+  // tasks must cover the nodes: an -n below the chosen -N cannot be placed
+  const coreCount = nodeCount && coreCountRaw && coreCountRaw < nodeCount ? 0 : coreCountRaw;
+  // -n N (tasks, which may spread) or -n 1 -c N (one node)
+  const asTasks = spellsTasks(baseLimits.coresAsTasks, nodeCount);
   // Multi-GPU options this partition can really grant (QoS cores/memory/GPUs,
   // node shape). Anything else is not offered at all.
   const gpuShape: GpuNodeShape = {
@@ -123,7 +135,7 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
     count: pool.nodes,
   };
   const layoutFor = (p: string) =>
-    gpuLayouts(partitionCap(p, snap?.policy), gpuShape, allowsMultiNode(partitionCap(p, snap?.policy), gpuShape.cores));
+    gpuLayouts(partitionCap(p, snap?.policy), gpuShape, allowsMultiNode(partitionCap(p, snap?.policy), gpuShape.count));
   const layoutResult = isGpu ? layoutFor(partition) : null;
   const layouts = layoutResult?.layouts ?? [];
   const layout = layouts.length > 1 ? layouts.find((l) => l.key === gpuKey) ?? null : null;
@@ -141,14 +153,13 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
   // VM-GPU-L 476800 MB vs 469070 MB, VM-LM 3772800 MB vs 3754178 MB). Slurm
   // then spreads the job — VM-GPU-L takes a second H100 for one task — or
   // refuses it. Pin it back to one node and say why.
-  const nodeShape = { cores: coresPerNode(pool), memMb: pool.mem_per_node };
-  const defaultFit = defaultRequestFit(partitionDefaultRequest(partition, snap?.policy), nodeShape);
+  const defaultFit = baseLimits.defaultFit;
   // every extra node the split lands on takes the plugin's per-node GPUs with it
   const overflowExtraGpus = isGpu && defaultFit
     ? (partitionDefaults(partition, snap?.policy).gpus_per_node ?? 0) * Math.max(0, defaultFit.nodesNeeded - 1)
     : 0;
   const singleNodeFlag = singleNodeCoreFlag(defaultFit);
-  const effMemGb = baseLimits.maxMemGb;
+  const effMemGb = requestLimits(partition, snap?.policy, limitShape, isGpu, coreCount, nodeCount).maxMemGb;
   const maxMemMb = effMemGb ? effMemGb * 1024 : 0;
   const memTooHigh = parsedMemMb > 0 && maxMemMb > 0 && parsedMemMb > maxMemMb;
   const memValue = normalizedMem && !memTooHigh ? normalizedMem : "";
@@ -161,16 +172,6 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
   const contenders = snap && isGpu ? poolContenders(snap, pool.id) : [];
   const limits = policyLimitRows(policy, groupRunning, t);
   const groupLimitReached = Boolean(q?.groupFull(partition));
-  // Values outside the partition's bounds count as unset: LARGE-class QOS
-  // rejects -c under MinTRES at submit, while flagless requests are shaped
-  // up to the minimum automatically, so the default is the safe fallback.
-  // -N bounds (request-limits): multi-node CPU partitions only, never more
-  // nodes than the partition has, the QoS cores allow, or tasks to place
-  const coreCountRaw = withinCapInt(cores, cap.maxCores, cap.minCores);
-  const nodeLimit = requestLimits(partition, snap?.policy, limitShape, isGpu, coreCountRaw).maxNodes;
-  const nodeCount = nodeLimit > 0 ? withinCapInt(nodes, nodeLimit) : 0;
-  // tasks must cover the nodes: an -n below the chosen -N cannot be placed
-  const coreCount = nodeCount && coreCountRaw && coreCountRaw < nodeCount ? 0 : coreCountRaw;
   // Same rule for -t vs the partition wall (mirrors --mem's memTooHigh).
   const wallSec = wallLabelSec(cap.wall);
   const timeSel = time.trim() && (!wallSec || parseWalltimeSec(time) <= wallSec) ? time : "";
@@ -221,10 +222,13 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
         : "switch";
   const defaultGpuBlocked = Boolean(isGpu && gpuFit && gpuFit.rawFree > 0 && gpuFit.schedulable <= 0);
   const showGpuFitDetails = Boolean(defaultGpuBlocked && !memValue);
-  // CPU: the request as the command carries it (a pinned -n included) at a
-  // walltime — the verdict and the time slider's green part ask the same
+  // the -N the command carries: the one chosen, or the pin nobody chose
+  const nodePinned = !multiGpu && carriesNodePin({ pinOneNode: baseLimits.pinOneNode, nodeCount, coreCount });
+  const askedNodes = nodeCount || (nodePinned ? 1 : 0);
+  // CPU: the request as the command carries it (a pinned -n or -N included)
+  // at a walltime — the verdict and the time slider's green part ask the same
   const cpuLive = (sec: number | undefined) => snap ? liveCpuStart(snap, partition, {
-    cores: coreCount || (overflowPinned ? defCores : 0), nodes: nodeCount, memMb: memOverrideMb, timeSec: sec,
+    cores: coreCount || (overflowPinned ? defCores : 0), nodes: askedNodes, memMb: memOverrideMb, timeSec: sec,
   }) : null;
   // the default request reads the partition's status, as its table row does
   // (salloc's walltime); anything else is judged live
@@ -251,7 +255,7 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
         ? {
             tone: cpuState === "now" ? "ok" : "warn",
             label: startsLabel(cpuState === "now"),
-            detail: cpuState === "queued" && snap ? cpuQueueDetail(snap, pool, selectedPart, { nodeCount, coreCount, multiNode: multiNodePolicy }, t) : "",
+            detail: cpuState === "queued" && snap ? cpuQueueDetail(snap, pool, selectedPart, { nodeCount, coreCount, spread: asTasks && askedNodes !== 1 }, t) : "",
           }
         : null;
   const script = scriptFile.trim() || "job.sh";
@@ -279,7 +283,8 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
       : [...licFlag, ...(singleNodeFlag ? [singleNodeFlag] : [])]),
     nodeCount: multiGpu ? undefined : nodeCount,
     coreCount: multiGpu ? undefined : coreCount,
-    multiNode: multiNodePolicy,
+    coresAsTasks: baseLimits.coresAsTasks,
+    pinOneNode: baseLimits.pinOneNode,
     memValue: multiGpu ? undefined : memValue,
     timeValue: timeSel,
     forcedInteractiveSeconds: forcedSec,
@@ -288,14 +293,17 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
     ptyTime,
     scriptFile: script,
   });
-  // the scatter note is about the implicit multi-node DEFAULT — once the
-  // user pins -N themselves it describes a state they already left
-  const multiNodeCpuPolicy = !isGpu && multiNodePolicy && !nodeCount;
+  // the scatter note is about a request without -N — a chosen or pinned -N
+  // describes a state it already left
+  const mayScatter = !isGpu && baseLimits.multiNode && !askedNodes;
   // without -N: how many nodes the cores land on now, said only when several
-  const placedNodes = multiNodeCpuPolicy && snap
+  const placedNodes = mayScatter && snap
     ? cpuPlacedNodes(snap, partition, { cores: coreCount || (overflowPinned ? defCores : 0), memMb: memOverrideMb, timeSec: verdictSec })
     : 0;
-  const nodeOptions = nodeLimit > 0 ? numberOptions(nodeLimit, [1, 2, 3, 4, 8, 16, 32]) : [];
+  const nodeOptions = nodeLimit > 0 ? numberOptions(nodeLimit, [1, 2, 3, 4, 8, 16, 32, ...(nodeCount ? [nodeCount] : [])]) : [];
+  // where the default is one node, "1" is that default: there is no "auto"
+  const nodeChoice = nodeCount ? String(nodeCount) : baseLimits.pinOneNode ? "1" : "";
+  const chooseNodes = (v: string) => setNodes(baseLimits.pinOneNode && v === "1" ? "" : v);
 
   // ---- the request the sliders show (unset fields show their default) -------
   const coresNow = coreCount || defCores;
@@ -394,11 +402,9 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
 
   // memory: a multi-GPU layout sets the per-node memory itself (locked)
   const layoutMemMb = multiGpu && layout ? layout.coresPerGpu * layout.gpusPerNode * memPerCore : 0;
-  // CPU, no -N and no --mem on a multi-node partition, and no node holds
-  // all the cores: each node gets DefMemPerCPU x its share — no one value
-  // the cores land on several nodes (no -N): a per-node --mem then applies
-  // to each of them, while no --mem gives each node its cores' share
-  const coresSpread = Boolean(judged && !isGpu && !nodeCount && cpuDefaultSpreads(snap!, partition, coresNow, verdictSec));
+  // the cores land on several nodes: a per-node --mem then applies to each
+  // of them, while no --mem gives each node its cores' share — no one value
+  const coresSpread = Boolean(judged && !isGpu && cpuDefaultSpreads(snap!, partition, coresNow, verdictSec, nodeCount));
   const memSpreadLinked = coresSpread && !memValue;
   // CPU: the exact --mem where liveCpuStart flips for the cores and -N as
   // set; GPU: the request's own verdict searched over whole GiB
@@ -724,7 +730,7 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
               ) : (
                 <RangeSlider
                   label={t("pool.cores")}
-                  flag={multiNodePolicy ? "-n" : "-c"}
+                  flag={asTasks ? "-n" : "-c"}
                   ariaLabel={t("pool.cores")}
                   min={coreMin}
                   origin={0}
@@ -769,7 +775,7 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
                     <MemLinkToggle
                       linked
                       per={fmtMemRaw(memPerCore)}
-                      onToggle={() => setMem(memGreenMb !== undefined && memGreenMb >= 1024 ? fmtGb(memGreenMb) : defMemLabel)}
+                      onToggle={() => setMem(memGreenMb !== undefined && memGreenMb >= 1024 ? fmtGb(Math.min(memGreenMb, maxMemMb || Infinity)) : defMemLabel)}
                       t={t}
                     />
                   </FieldLabel>
@@ -931,14 +937,11 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
                 {/* scrolls sideways on a phone instead of overflowing the card */}
                 <div className="subtle-scroll min-w-0 max-w-full overflow-x-auto">
                   <Segmented
-                    value={nodeCount ? String(nodeCount) : ""}
-                    onChange={(v) => setNodes(v)}
+                    value={nodeChoice}
+                    onChange={chooseNodes}
                     ariaLabel={t("pool.nodesLabel")}
                     itemClassName="min-w-8 justify-center whitespace-nowrap font-mono"
-                    options={[
-                      { value: "", label: t("pool.nodesAuto") },
-                      ...nodeOptions.map((n) => ({ value: String(n), label: String(n) })),
-                    ]}
+                    options={nodeChoices(nodeOptions, baseLimits.pinOneNode, t)}
                   />
                 </div>
                 {/* what -N means here, for the state it is in */}
@@ -1047,7 +1050,7 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
               {/* each note appears only while the command carries what it explains */}
               <div className="space-y-0.5 text-xs leading-relaxed text-muted-foreground">
                 {!multiGpu && coreCount > 0 && (
-                  <p>{multiNodePolicy ? t("pool.taskFlagMany") : t("pool.taskFlagOne", { tasks: partDefaults.tasks ?? defCores })}</p>
+                  <p>{asTasks ? t("pool.taskFlagMany") : t("pool.taskFlagOne", { tasks: partDefaults.tasks ?? defCores })}</p>
                 )}
                 {/* Why the command carries a -n the user did not choose. Stated as
                     a fact about the partition, never as a note about our editing. */}
@@ -1067,6 +1070,10 @@ export function RequestPanel({ pool, t }: { pool: Pool; t: TFn }) {
                         ? t("pool.defaultOverflowSplitGpu", { n: defaultFit.maxCoresOnOneNode, nodes: defaultFit.nodesNeeded, gpus: overflowExtraGpus })
                         : t("pool.defaultOverflowSplit", { n: defaultFit.maxCoresOnOneNode, nodes: defaultFit.nodesNeeded })}
                   </p>
+                )}
+                {/* why the command carries an -N 1 the user did not choose */}
+                {nodePinned && (
+                  <p>{nodePinText(overflowPinned ? defCores : partDefaults.tasks ?? defCores, isGpu ? partDefaults.gpus_per_node ?? 0 : 0, t)}</p>
                 )}
                 {licPlan.kind === "default" && licPlan.license && (
                   <p>{t("pool.licenseAuto", { name: licPlan.license.name, free: licPlan.license.free, total: licPlan.license.total })}</p>
@@ -1119,13 +1126,13 @@ function pickSummary(snap: Snapshot, pool: Pool, t: TFn): { tone: Tone; label: s
 
 /** Why a CPU request queues, when no slider owns the reason. */
 function cpuQueueDetail(snap: Snapshot, pool: Pool, part: Partition | undefined,
-                        req: { nodeCount: number; coreCount: number; multiNode: boolean }, t: TFn): string {
+                        req: { nodeCount: number; coreCount: number; spread: boolean }, t: TFn): string {
   if (!part) return "";
   if (partitionDown(part)) return t("pool.queueReasonMaint");
   if ((part.available_nodes ?? 0) <= 0) return t("pool.queueReasonNoNode");
   if (req.nodeCount > (part.available_nodes ?? 0)) return t("pool.queueReasonNodes");
   const free = poolCapacity(snap, pool.id);
-  if (req.coreCount > 0 && req.coreCount > (req.multiNode ? free.freeCores : free.emptiestNodeFree)) return t("pool.queueReasonCores");
+  if (req.coreCount > 0 && req.coreCount > (req.spread ? free.freeCores : free.emptiestNodeFree)) return t("pool.queueReasonCores");
   const ahead = poolContenders(snap, pool.id).length;
   return ahead > 0 ? aheadText(ahead, pool.cores.free > 0 ? coresText(t, pool.cores.free) : null, t) : "";
 }

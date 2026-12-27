@@ -3,9 +3,13 @@ export interface RequestCommandInput {
   requiredFlags?: string[];
   nodeCount?: number;
   coreCount?: number;
-  /** Partition lets a job span nodes (allowsMultiNode). Decides how a core
-   *  count is spelled: N tasks across nodes, or 1 task with N CPUs. */
-  multiNode?: boolean;
+  /** How a core count is spelled (slurm.ts coresAsTasks): N tasks, or 1 task
+   *  with N CPUs. A chosen -N above 1 always takes tasks: one task cannot
+   *  cover two nodes ("can't run 1 processes on 2 nodes, setting nnodes to
+   *  1", VM-CPU -N 2 -n 1 -c 32, 2026-12-27). */
+  coresAsTasks?: boolean;
+  /** Without a chosen -N, keep the job on one node (slurm.ts pinsOneNode). */
+  pinOneNode?: boolean;
   memValue?: string;
   timeValue?: string;
   forcedInteractiveSeconds: number | null;
@@ -32,18 +36,31 @@ export function shouldShowGapShell(input: {
   return input.isGpu && input.mode === "interactive" && input.ptyActive;
 }
 
+/** Is the core count asked as tasks (`-n N`) or as one task's CPUs? The
+ *  start verdict (cpu-probes.ts) reads the same rule. */
+export const spellsTasks = (coresAsTasks: boolean, nodeCount = 0) => coresAsTasks || nodeCount > 1;
+
+/** Does the command carry the `-N 1` nobody chose? Not when -N is set, by the
+ *  user or by a GPU layout, nor with a core count: that is one task, which
+ *  cannot split, or tasks meant to spread. */
+export function carriesNodePin(input: Pick<RequestCommandInput, "pinOneNode" | "nodeCount" | "coreCount" | "requiredFlags">): boolean {
+  return Boolean(input.pinOneNode) && !input.nodeCount && !input.coreCount
+    && !(input.requiredFlags ?? []).some((f) => /^-N\s/.test(f));
+}
+
 /** Pure, testable Slurm command builder used by the quick-request UI. */
 export function buildRequestCommand(input: RequestCommandInput) {
   // An explicit core count replaces any -n the default-overflow fix added.
   const required = (input.requiredFlags ?? []).filter((f) => !(input.coreCount && /^-n\s/.test(f)));
   const flags = [`-p ${input.partition}`, ...required];
   if (input.nodeCount) flags.push(`-N ${input.nodeCount}`);
+  else if (carriesNodePin(input)) flags.push("-N 1");
   // Never a bare -c: hakusan's submit plugin pins the task count (DEF 16,
   // GPU-x 26, SMALL-class 256) unless -n is given, so -c N means N CPUs PER
   // TASK — `salloc -p DEF -c 8` asked 128 CPUs and was rejected
   // (QOSMaxCpuPerJobLimit); `-n 1 -c 8` gets 8 (measured 2026-10-01).
   if (input.coreCount) {
-    flags.push(input.multiNode ? `-n ${input.coreCount}` : `-n 1 -c ${input.coreCount}`);
+    flags.push(spellsTasks(Boolean(input.coresAsTasks), input.nodeCount) ? `-n ${input.coreCount}` : `-n 1 -c ${input.coreCount}`);
   }
   if (input.memValue) flags.push(`--mem=${input.memValue}`);
   // A -t on a plugin-forced plain salloc is silently ignored. The pty recipe

@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { ArrowUpRight, Clock, Cloud, ExternalLink, SlidersHorizontal } from "lucide-react";
 import { dayClockLabel, gpuReasonText, gpuVerdictTag } from "@/components/common/verdict-text";
 import { useLive } from "@/hooks/live-context";
-import { coresText, poolTitle, tOptional, useT, type TFn } from "@/i18n";
+import { coresText, nodesText, poolTitle, tOptional, useT, type TFn } from "@/i18n";
 import { cpuPartitionVerdict } from "@/lib/cpu-partition";
 import { idleGpuBucket, nodesForPool, parseGpuCount } from "@/lib/derive";
 import { fmtDur, fmtMB, nf, parseDur } from "@/lib/format";
@@ -170,7 +170,7 @@ function GpuMatrixCard({
               {poolTitle(t, pool)}
             </button>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {pool.nodes} {t("spec.nodes")} · {nf(g.total)} {t("unit.gpu")} · {fmtMB(pool.mem_per_node)}
+              {nodesText(t, pool.nodes)} · {nf(g.total)} {t("unit.gpu")} · {fmtMB(pool.mem_per_node)}
             </p>
           </div>
           <StatusBadge tone={tone} />
@@ -311,7 +311,7 @@ function CpuMatrixCard({
               {poolTitle(t, pool)}
             </button>
             <p className="mt-0.5 text-xs text-muted-foreground">
-              {pool.nodes} {t("spec.nodes")} · {fmtMB(pool.mem_per_node)} / {t("spec.nodes")}
+              {nodesText(t, pool.nodes)} · {fmtMB(pool.mem_per_node)} / {t("spec.nodeSingle")}
             </p>
           </div>
           <StatusBadge tone={tone} />
@@ -325,7 +325,7 @@ function CpuMatrixCard({
             <span className="tnum text-sm text-muted-foreground">/ {coresText(t, pool.cores.total)}</span>
           </div>
           <span className="tnum text-xs text-muted-foreground">
-            {pool.available_nodes}/{pool.nodes} {t("spec.nodes")}
+            {pool.available_nodes}/{nodesText(t, pool.nodes)}
           </span>
         </div>
 
@@ -383,7 +383,7 @@ function OutsideHardwareCard({ o, t }: { o: NonNullable<Snapshot["outside_nodes"
         <div className="flex items-center justify-between gap-2">
           <span className="text-base font-bold text-muted-foreground">{o.label || o.pool}</span>
           <span className="text-xs text-muted-foreground">
-            {o.nodes} {t("spec.nodes")}{o.gpus ? ` · ${nf(o.gpus)} ${t("unit.gpu")}` : ""}
+            {nodesText(t, o.nodes)}{o.gpus ? ` · ${nf(o.gpus)} ${t("unit.gpu")}` : ""}
           </span>
         </div>
         <p className="text-sm leading-relaxed text-muted-foreground">{t("pool.outsideCard")}</p>

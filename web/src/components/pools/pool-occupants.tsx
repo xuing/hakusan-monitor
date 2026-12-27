@@ -2,16 +2,16 @@
 // that free resources first (time left), filtered by a search or a click.
 import { useEffect, useState } from "react";
 import { ChevronDown, Clock, X } from "lucide-react";
-import { OccupancyMap, type OccupancyTile } from "@/components/common/occupancy-map";
+import { OccupancyMap } from "@/components/common/occupancy-map";
 import { jobSizeText } from "@/components/common/verdict-text";
 import { useLive } from "@/hooks/live-context";
-import { coresText, type TFn } from "@/i18n";
-import { expandHostlist, gpuNodeParts, occupantsForPool, unschedulableCores } from "@/lib/derive";
-import { fmtCountdown, fmtDur, fmtMB, nf, parseDur } from "@/lib/format";
+import type { TFn } from "@/i18n";
+import { occupantsForPool } from "@/lib/derive";
+import { fmtCountdown, fmtDur, parseDur } from "@/lib/format";
 import { occupancyMode } from "@/lib/occupancy-mode";
-import { idleGpuTiles, userNodeParts } from "@/lib/occupancy-tiles";
-import { poolWaiters } from "@/lib/queue";
+import { unitText, usageTiles } from "@/lib/occupancy-tiles";
 import { partitionCap, wallLabelSec } from "@/lib/slurm";
+import { poolUsage } from "@/lib/user-usage";
 import { cn } from "@/lib/utils";
 import type { Occupant, Pool, Snapshot } from "@/types/snapshot";
 
@@ -29,7 +29,7 @@ export function Occupants({ pool, t }: { pool: Pool; t: TFn }) {
   }, []);
   if (!snap) return null;
 
-  const isGpu = pool.kind === "gpu";
+  const usage = poolUsage(snap, pool.id);
   const all = occupantsForPool(snap, pool.id); // pre-sorted by resource usage
   const needle = q.trim().toLowerCase();
   // a whole user name (typed, or set by clicking their block) means that
@@ -56,16 +56,15 @@ export function Occupants({ pool, t }: { pool: Pool; t: TFn }) {
     <div className="mt-2 space-y-3">
       {/* who holds the pool: a click on a user's block shows their jobs below,
           a second click shows everyone again */}
-      <OccupancyMap
-        tiles={poolOccupancyTiles(pool, snap, occupantUserGroups(all), t)}
+      {usage && <OccupancyMap
+        tiles={usageTiles(usage, snap, t)}
         ariaLabel={t("pool.viewUsers")}
         onPick={(tile) => setQ((prev) => (prev.trim().toLowerCase() === tile.label?.toLowerCase() ? "" : tile.label ?? ""))}
         highlight={needle ? (tile) => tile.kind === "user" && matched.has(tile.label ?? "") : undefined}
-        restLabel={(k, amount) => ({ label: t("users.others", { n: k }), amount: isGpu ? `${nf(amount)} ${t("unit.gpu")}` : coresText(t, amount) })}
-        nodeWord={t("spec.nodes")}
+        restLabel={(k, amount) => ({ label: t("users.others", { n: k }), amount: unitText(usage.unit, amount, t) })}
         multiLabel={t("users.multiGpu")}
-        {...occupancyMode(pool, snap)}
-      />
+        {...occupancyMode(pool)}
+      />}
       <div>
         <div className="mb-1.5 flex flex-wrap items-center gap-2">
           <h4 className="flex min-w-0 items-center gap-1.5 text-xs font-medium">
@@ -114,96 +113,6 @@ export function Occupants({ pool, t }: { pool: Pool; t: TFn }) {
         )}
       </div>
     </div>
-  );
-}
-
-/** Tiles for a pool's occupancy map: one per user (GPUs on a GPU pool,
- *  cores otherwise), then what is free and what is offline. */
-function poolOccupancyTiles(pool: Pool, snap: Snapshot, groups: OccupantUserGroup[], t: TFn): OccupancyTile[] {
-  const isGpu = pool.kind === "gpu" && !!pool.gpu;
-  const unit = (n: number) => (isGpu ? `${nf(n)} ${t("unit.gpu")}` : coresText(t, n));
-  const waiting = new Map<string, number>();
-  for (const { job } of poolWaiters(snap, pool.id)) {
-    waiting.set(job.user_name, (waiting.get(job.user_name) ?? 0) + 1);
-  }
-  const perNode = isGpu ? gpuNodeParts(snap, pool.id) : null;
-  const users: OccupancyTile[] = groups
-    .map((g) => {
-      const value = isGpu ? g.gpus : g.cpus;
-      const queued = waiting.get(g.user) ?? 0;
-      return {
-        key: g.user,
-        value,
-        kind: "user" as const,
-        label: g.user,
-        amount: unit(value),
-        sub: `${g.nodes} ${t("spec.nodes")}`,
-        // the row layout prints one line: who, how much, how many nodes
-        queued: queued > 0,
-        parts: userNodeParts(perNode?.get(g.user), value, t),
-        queuedText: queued ? t("users.queuedJobs", { n: queued }) : undefined,
-        details: [
-          `${g.nodes} ${t("spec.nodes")} · ${t(g.jobs === 1 ? "users.job1" : "users.jobs", { n: g.jobs })}`,
-          [isGpu ? coresText(t, g.cpus) : "", `${t("kpi.memory")} ${fmtMB(g.mem_mb)}`].filter(Boolean).join(" · "),
-        ],
-      };
-    })
-    .sort((a, b) => b.value - a.value);
-  const free = isGpu ? pool.gpu!.free : pool.cores.free;
-  const held = isGpu ? { reserved: pool.gpu!.reserved ?? 0, down: pool.gpu!.down } : unschedulableCores(snap.nodes, pool.id);
-  // GPUs: one tile per node, so two free GPUs read as one node's pair or
-  // as two nodes' singles (the grid parts owners with a gap)
-  const idle = isGpu ? idleGpuTiles(pool, snap, unit, t) : null;
-  if (idle && idle.free === free && idle.reserved === held.reserved && idle.down === held.down) {
-    return [...users, ...idle.tiles];
-  }
-  return [
-    ...users,
-    { key: "~free", value: free, kind: "free", amount: unit(free), sub: t("users.free"), details: [t("users.free")] },
-    { key: "~reserved", value: held.reserved, kind: "reserved", amount: unit(held.reserved), sub: t("users.reserved"), details: [t("users.reservedDetail")] },
-    { key: "~off", value: held.down, kind: "off", amount: unit(held.down), sub: t("users.offline"), details: [t("users.offline")] },
-  ];
-}
-
-interface OccupantUserGroup {
-  user: string;
-  jobs: number;
-  gpus: number;
-  cpus: number;
-  mem_mb: number;
-  nodes: number;
-}
-
-function occupantUserGroups(list: Occupant[]): OccupantUserGroup[] {
-  const map = new Map<string, OccupantUserGroup>();
-  // two jobs on one node hold one node, not two
-  const hosts = new Map<string, Set<string>>();
-  for (const o of list) {
-    const g = map.get(o.user) ?? {
-      user: o.user,
-      jobs: 0,
-      gpus: 0,
-      cpus: 0,
-      mem_mb: 0,
-      nodes: 0,
-    };
-    g.jobs += 1;
-    g.gpus += o.gpus;
-    g.cpus += o.cpus;
-    g.mem_mb += o.mem_mb;
-    const mine = hosts.get(o.user) ?? new Set<string>();
-    hosts.set(o.user, mine);
-    for (const h of expandHostlist(o.nodelist)) mine.add(h);
-    g.nodes = mine.size || g.nodes + o.nodes;
-    map.set(o.user, g);
-  }
-  return [...map.values()].sort(
-    (a, b) =>
-      b.gpus - a.gpus
-      || b.cpus - a.cpus
-      || b.mem_mb - a.mem_mb
-      || b.jobs - a.jobs
-      || a.user.localeCompare(b.user),
   );
 }
 
