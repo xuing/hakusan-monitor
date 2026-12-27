@@ -1,13 +1,11 @@
-# SingularityCE quirks on Hakusan
+# SingularityCE on Hakusan
 
-Compute nodes run SingularityCE 4.1.0 (not Docker). Official docs: `https://docs.sylabs.io/guides/4.1/user-guide/`
+Compute nodes run SingularityCE 4.1.0 without Docker. Official docs: `https://docs.sylabs.io/guides/4.1/user-guide/`
 
-- **Load module on `VM-CPU`:** `singularity` is on default `PATH` on login nodes, but not on `VM-CPU` compute nodes. Run `module load singularity/4.1.0` inside `bash -lc`.
-- **Pull on a compute node with cache off `~/.singularity`:** Run `singularity pull` on `TINY` or `VM-CPU` with `SINGULARITY_CACHEDIR` and `SINGULARITY_TMPDIR` pointed at project scratch or `/tmp/$USER` so shared NFS `$HOME` stays clean.
-- **No `--fakeroot`:** Unprivileged nodes lack `/etc/subgid`. Use `--userns` to read root-`0600` files inside OCI images, and bind writable host paths for outputs.
-- **`--writable-tmpfs` caps at `64 MB`:** `sessiondir max size = 64` fills quickly and vanishes on exit. Write checkpoints, caches, and outputs to `--bind` paths or `/tmp/$USER`.
-- **Isolate host `~/.local`:** Use `--cleanenv --no-home --env PYTHONNOUSERSITE=1`. Always pass variables via `--env KEY=VAL` (prefixing `KEY=VAL` before `singularity exec --cleanenv` drops `KEY`).
-- **Sandbox unpack quirks (4.1.0):** Pass `--fix-perms` with `--sandbox` so extracted dirs stay removable with `rm -rf`. Singularity 4.1.0 ignores OCI opaque whiteouts (`.wh..wh..opq`) during sandbox unpack, and multi-UID images can fail `lchown`.
-- **Host CUDA driver limit:** `--nv` injects the node's NVIDIA driver; container CUDA must not exceed what the host driver supports.
-- **Remote `srun` stdin and networking:** Redirect `< /dev/null` on `singularity` calls inside remote `srun` scripts to avoid hangs; stage large tarballs on `$HOME` before unpacking to `/tmp` instead of piping through `srun` stdin. Services forwarded via `hakusan2` must bind `0.0.0.0` (with auth/token), since `hakusan2` cannot reach `127.0.0.1` on a compute node.
-- **Need Docker or root:** Apply for a JAIST Cloud VM (`https://www.jaist.ac.jp/iscenter/en/jaist-cloud/vm/`).
+- `VM-CPU` compute nodes do not have `singularity` on default `PATH`. Run `module load singularity/4.1.0` inside `bash -lc`. Login nodes already have `singularity` on `PATH`.
+- Pull images on `TINY` or `VM-CPU` with `SINGULARITY_CACHEDIR` and `SINGULARITY_TMPDIR` pointed at project scratch or `/tmp/$USER`, not `~/.singularity` on shared NFS.
+- `--fakeroot` fails because nodes lack `/etc/subgid`. Add `--userns` when an OCI image contains root-owned `0600` files, and write outputs to `--bind` host directories.
+- `--writable-tmpfs` caps at `64 MB` via `sessiondir max size = 64` and vanishes on exit. Put checkpoints, caches, and outputs on `--bind` paths or `/tmp/$USER`.
+- Isolate host `~/.local` Python packages with `--cleanenv --no-home --env PYTHONNOUSERSITE=1`. Pass variables with `--env KEY=VAL`, because `--cleanenv` strips `KEY=VAL` prefixes placed before `singularity exec`.
+- Pass `--fix-perms` to `singularity build --sandbox` so extracted directories stay removable with `rm -rf`. Singularity 4.1.0 ignores OCI opaque whiteouts `.wh..wh..opq` during sandbox unpack, and multi-UID images can fail `lchown`.
+- Redirect `< /dev/null` on `singularity` calls inside remote `srun` scripts so stdin does not hang, and stage large tarballs on `$HOME` instead of piping through `srun`. Bind forwarded services to `0.0.0.0` with auth or a token, because `hakusan2` cannot reach `127.0.0.1` on a compute node.
