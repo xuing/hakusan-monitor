@@ -65,7 +65,7 @@ All GPU partitions default to 1 GPU unless `--gres=gpu:N` or `--gpus-per-node=N`
 - **`LECTURE`**: `lcpcc-124` (1 node, 256 cores), reserved for classes.
 - **`i112`**, **`RTX`**, **`SEMINAR`**: maintenance or restricted partitions, not open to ordinary jobs.
 
-## Multi-GPU and CPU layouts
+## Multi-GPU and VM-CPU layouts
 
 A40 and A100 nodes hold 2 GPUs over PCIe 4.0 (no NVLink). Cross-node GPU traffic uses 25 Gb/s Ethernet. Prefer packed same-node layouts first.
 
@@ -74,10 +74,7 @@ A40 and A100 nodes hold 2 GPUs over PCIe 4.0 (no NVLink). Cross-node GPU traffic
 | 2x A40 full node (packed, PCIe) | `GPU-S` | `-n 2 -c 26 --gres=gpu:2` | 52 cores, ~500G, 2 GPUs (run `python`/`torchrun` directly; `srun python` launches 2 copies each seeing 2 GPUs) |
 | 2x A100 single node (fits 26-core QoS) | `GPU-1A` | `-n 2 -c 13 --gres=gpu:2` | 26 cores, 2 GPUs |
 | 4x GPU across 2 nodes (packed) | `GPU-L` / `GPU-LA` | `-N 2 --ntasks-per-node=2 -c 26 --gres=gpu:2` | 104 cores, 4 GPUs |
-| 1 process, 16 threads (PyTorch, OpenMP) | `DEF` | `-n 1 -c 16` | 1 task, 16 cores |
 | Full single `VM-CPU` node | `VM-CPU` | `-N 1 -n 1 -c 32` | 1 node, 32 cores, 458G |
-| Pure MPI (1 core/rank) | `SMALL` | `-n 64` | 64 tasks |
-| Hybrid MPI and threads | `SMALL` | `-n 8 -c 8` | 8 ranks, 8 threads each |
 
 ## Live monitor API endpoints
 

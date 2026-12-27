@@ -229,12 +229,13 @@ Set these in the environment or in `.env`.
 | `GET /llms.txt` | for a program that reads the dashboard for a person: the endpoints above and what each holds, as [llms.txt](https://llmstxt.org/) Markdown with links relative to the file |
 | `POST /api/refresh` | ask for a sample now: 202 when one is started or queued, 429 with `retry_after` within `HM_REFRESH_MIN_INTERVAL` of the last one |
 
-## Agent skill
+## Hakusan Slurm guide (Agent Skill)
 
-This repository ships an installable [Agent Skill](https://agentskills.io/) for
-JAIST's Hakusan cluster in [`skills/hakusan/`](skills/hakusan/SKILL.md). It
-covers live availability checks, node pools, `job_submit.lua` defaults and
-pitfalls, interactive vs. batch jobs, login-node rules, and SingularityCE.
+This repository ships an installable Hakusan Slurm usage guide ([Agent Skill](https://agentskills.io/))
+for JAIST's Hakusan cluster in [`skills/hakusan/`](skills/hakusan/SKILL.md). It
+focuses on Hakusan-specific hardware pools, live availability checks,
+`job_submit.lua` defaults and pitfalls, interactive walltime quirks, and
+SingularityCE gotchas.
 
 ```bash
 npx skills add xuing/hakusan-monitor --skill hakusan
