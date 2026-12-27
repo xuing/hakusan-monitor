@@ -12,30 +12,27 @@ description: >-
 
 # Hakusan (JAIST Slurm cluster)
 
-Read the references when a task needs deeper lookup:
-- Custom `--mem`, multi-GPU layouts, or full QoS caps across all 25 partitions: `references/partitions-and-policy.md`.
-- SingularityCE container commands and runtime quirks: `references/containers.md`.
+References (open when needed):
+- All 25 partitions, `DefMemPerCPU` caps, and multi-GPU layouts: `references/partitions-and-policy.md`
+- SingularityCE commands and container gotchas: `references/containers.md`
 
 ## Hard rules
 
-- **Never run compute, installs, or large downloads on login nodes (`hakusan1`, `hakusan2`, 8 cores each).** Run `pip`/`uv`/`conda`, compilation, model downloads, `singularity pull`, and jobs on `TINY` or `VM-CPU`. Compute nodes have outbound internet access.
-- **Check live availability before submitting.** Run `python3 <skill-dir>/scripts/status.py` (campus network) or `spart` / `sinfo` on a login node. Never poll `squeue` faster than every `30 s`.
-- **Use partition defaults unless you have a reason to override.** When setting cores, always write `-n 1 -c N` together (never bare `-c N`, never `--ntasks-per-node` without `-N`).
-- **Omit `--mem` unless needed.** Nominal QoS memory caps (`256G`, `384G`, `512G`) exceed `cores * DefMemPerCPU` and fail or pend forever.
-- **Use `sbatch` for real runs.** `salloc` ignores `-t` everywhere except `TINY` (forced to `48h` CPU or `12h` GPU) and ends on SSH disconnect.
-- **Keep `$HOME` clean.** Submit from a project run directory and pass `-o %x_%j.log` (or `-o /dev/null` for ad-hoc commands). Never export global `SBATCH_OUTPUT`.
+- **Keep login nodes (`hakusan1`, `hakusan2`, 8 cores each) light.** Run installs (`pip`/`uv`/`conda`), downloads, compilation, `singularity pull`, and jobs on `TINY` or `VM-CPU` (compute nodes have internet).
+- **Check live availability before submitting.** Run `python3 <skill-dir>/scripts/status.py`, or `spart` / `sinfo` on a login node. Never poll `squeue` faster than every `30 s`.
+- **Submit from a project run directory with `-o %x_%j.log`** (or `-o /dev/null` for ad-hoc commands) so `$HOME` stays clean. Never export global `SBATCH_OUTPUT`.
 - **Release finished allocations.** `exit` from `salloc`, and `scancel` finished placeholder jobs (`sleep infinity`) or idle servers.
-- **Never submit ordinary jobs to `MS_*`, `MatStudio`, `LECTURE`, or `i112`.** They require licenses or are reserved.
+- **Avoid restricted partitions for ordinary jobs:** `MS_*`, `MatStudio`, `LECTURE`, `i112`, `RTX`, `SEMINAR`.
 
 ## Check what is free right now
 
-On the JAIST campus network, query Hakusan Monitor (`http://cld-206.jaist.ac.jp/hakusan`, endpoint index `/llms.txt`):
+On the JAIST campus network (`http://cld-206.jaist.ac.jp/hakusan`, index `/llms.txt`):
 
 ```bash
 python3 <skill-dir>/scripts/status.py
 ```
 
-If unreachable, run on a login node:
+Fallback on a login node:
 
 ```bash
 spart
@@ -45,77 +42,72 @@ squeue -u "$USER"
 
 ## Choose a pool
 
-Hakusan's 25 partitions share 6 physical pools. Do not add partition node counts together.
+25 partitions share 6 physical pools; do not sum partition node counts.
 
-| Need | Partition | Pool (nodes) | Per-job cap and wall | Key constraint |
+| Need | Partition | Pool (nodes) | Per-job cap and wall | Key note |
 |---|---|---|---|---|
-| Smoke test, short compile, SIF pull | `TINY` | `lcpcc` (123) | `<=16 cores`, `96G`, `30m`, 5/user | Fast short CPU queue; honors `salloc -t` |
-| Everyday single-node CPU | `DEF` (default) | `lcpcc` (123) | `<=64 cores`, `384G`, `7d`, 20/user | Cluster default, often crowded |
-| Uncrowded CPU, installs, downloads | `VM-CPU` | `spcc-cld` (42) | `<=32 cores`, `458G`, `7d`, 1/user | Often idle; add `-N 1` to stay on 1 node |
-| Full single-node CPU | `SINGLE` | `lcpcc` (123) | `<=256 cores`, `1500G`, `7d`, 10/user | Up to one full `lcpcc` node |
-| Long single-node CPU (>7d) | `LONG` | `lcpcc` (123) | `<=256 cores`, `1500G`, `21d`, 1/user | Low concurrency, expect waits |
-| Multi-node MPI CPU | `SMALL`, `LARGE`, `XLARGE`, `X2LARGE`, `LONG-L` | `lcpcc` (123) | `768` to `8192 cores`, `5d` to `14d` | `LARGE+` and `LONG-L` require `minCores=256` |
-| Large-memory CPU | `VM-LM` | `spcc-cld-lm01` (1) | `<=96 cores`, `3666G`, `7d`, 1/user | Single shared node, largest RAM on cluster |
-| 1x GPU, 48 GB VRAM | `GPU-1` | `spcc-a40g` (20x2 A40) | `1xA40 48G`, `26 cores`, `256G`, `7d`, 4/user | **A40 (48 GB) has more VRAM than A100 (40 GB)** |
-| 2x GPU on one node | `GPU-S` | `spcc-a40g` (20x2 A40) | `2xA40`, `52 cores`, `512G`, `5d`, 2/user | PCIe 4.0, no NVLink |
-| 1x A100 40 GB | `GPU-1A` | `spcc-a100g` (10x2 A100) | `26 cores`, `256G`, `7d`, 2/user | Fewer slots and lower per-user cap than `GPU-1` |
-| 1x H100 80 GB | `VM-GPU-L` | `spcc-cld-gl` (4x1 H100) | `1xH100 80G`, `32 cores`, `458G`, `2d`, 1/user | Only 4 GPUs total, `2d` max wall |
-| Multi-node GPU | `GPU-L`, `GPU-LA` | A40 / A100 | `<=208 cores`, `2T`, `3d`, 1/user | Inter-node is 25 Gb/s Ethernet |
-| Docker, root, or persistent VM | None (not Slurm) | JAIST Cloud VM | Separate application | `https://www.jaist.ac.jp/iscenter/jaist-cloud/vm/` |
+| Short test, compile, SIF pull | `TINY` | `lcpcc` (123) | `<=16 cores`, `96G`, `30m`, 5/user | Honors `salloc -t` |
+| Everyday single-node CPU | `DEF` (default) | `lcpcc` (123) | `<=64 cores`, `384G`, `7d`, 20/user | Often crowded |
+| Fast uncrowded CPU / setup | `VM-CPU` | `spcc-cld` (42) | `<=32 cores`, `458G`, `7d`, 1/user | Often idle; add `-N 1` |
+| Full single-node CPU | `SINGLE` | `lcpcc` (123) | `<=256 cores`, `1500G`, `7d`, 10/user | Up to 1 full `lcpcc` node |
+| Long single-node CPU (>7d) | `LONG` | `lcpcc` (123) | `<=256 cores`, `1500G`, `21d`, 1/user | Low concurrency |
+| Multi-node MPI CPU | `SMALL`, `LARGE`, `XLARGE`, `X2LARGE`, `LONG-L` | `lcpcc` (123) | `768` to `8192 cores`, `5d` to `14d` | `LARGE+`/`LONG-L` need `minCores=256` |
+| Large-memory CPU | `VM-LM` | `spcc-cld-lm01` (1) | `<=96 cores`, `3666G`, `7d`, 1/user | Largest per-node RAM |
+| 1x GPU, 48 GB VRAM | `GPU-1` | `spcc-a40g` (20x2 A40) | `1xA40 48G`, `26 cores`, `256G`, `7d`, 4/user | **A40 (48 GB) > A100 (40 GB) VRAM** |
+| 2x GPU same node | `GPU-S` | `spcc-a40g` (20x2 A40) | `2xA40`, `52 cores`, `512G`, `5d`, 2/user | PCIe 4.0, no NVLink |
+| 1x A100 40 GB | `GPU-1A` | `spcc-a100g` (10x2 A100) | `26 cores`, `256G`, `7d`, 2/user | Fewer slots than `GPU-1` |
+| 1x H100 80 GB | `VM-GPU-L` | `spcc-cld-gl` (4x1 H100) | `1xH100 80G`, `32 cores`, `458G`, `2d`, 1/user | 4 GPUs total |
+| Multi-node GPU | `GPU-L`, `GPU-LA` | A40 / A100 | `<=208 cores`, `2T`, `3d`, 1/user | 25 Gb/s Ethernet cross-node |
+| Docker, root, persistent VM | Not Slurm | JAIST Cloud VM | Separate application | `https://www.jaist.ac.jp/iscenter/jaist-cloud/vm/` |
 
-## Why defaults beat tweaking parameters
+## Resource flags (prefer defaults)
 
-Hakusan's submit plugin fills missing task, CPU, GPU, and interactive time fields automatically. Overriding one flag without its partner breaks jobs:
+Keep partition defaults unless you need a different shape; the submit plugin auto-fills missing fields and rejects mismatched overrides:
 
-1. **Bare `-c N` multiplies by the default task count.** Without `-n`, the plugin injects `num_tasks` (`16` on `DEF`/`TINY`/`SINGLE`/`LONG`, `26` on A40/A100, `32` on `VM-CPU`/`VM-GPU-L`, `96` on `VM-LM`, `256` on `SMALL`+). `salloc -p DEF -c 8` requests `16 * 8 = 128` cores and fails `QOSMaxCpuPerJobLimit`. Always write `-n 1 -c N`.
-2. **Bare defaults give N single-core tasks, and multi-node pools can scatter.** For OpenMP or PyTorch threads in `sbatch`, write `#SBATCH -n 1 -c 16`. On `VM-CPU` (and `SMALL`+), pass `-N 1` if all cores must stay on one node; bare `salloc -p VM-CPU` can split 32 tasks across two nodes.
-3. **Omit `--mem`.** Effective memory is `cores * DefMemPerCPU` (`6000 MB` on `lcpcc`, `9845 MB` on A40/A100, `14656 MB` on `VM-CPU`/`VM-GPU-L`, `39104 MB` on `VM-LM`). Requesting `--mem` above that silently adds cores and hits QoS limits (safe ceilings: `GPU-1`/`GPU-1A` `249G`, `GPU-S` `499G`, `DEF` 64 cores `375G`). Raising `--mem` on a 2-GPU node also blocks the second GPU for default jobs.
-4. **GPU flags: use `--gres=gpu:N` or `--gpus-per-node=N` only.** `--gpus=N` and `--gpus-per-task=N` conflict with the plugin and fail or drop to 1 GPU. On `GPU-S`, pass `-n 2 -c 26 --gres=gpu:2` for a full 2-GPU node (bare `--gres=gpu:2` stays at 26 cores). Never add `--exclusive` on `GPU-1` or `GPU-1A` (pends forever).
-5. **Set realistic `-t` in `sbatch`.** Omitting `-t` requests the full QoS wall (`7d` to `21d`) and misses backfill gaps on `PLANNED` nodes.
+- **Cores:** Always pair `-n 1 -c N` (bare `-c N` multiplies by the default `num_tasks` and hits `QOSMaxCpuPerJobLimit`; bare defaults also give N single-core tasks, not threads).
+- **Nodes:** Add `-N 1` on `VM-CPU` or `SMALL`+ to stay on one node (otherwise tasks split across nodes). Never pass `--ntasks-per-node` without `-N`.
+- **Memory:** Omit `--mem` (Slurm gives `cores * DefMemPerCPU` automatically; nominal QoS caps like `256G`/`512G` exceed that and fail, pend forever, or block sibling GPUs). See `references/partitions-and-policy.md` for safe ceilings.
+- **GPUs:** Use `--gres=gpu:N` or `--gpus-per-node=N` only (`--gpus=N` and `--gpus-per-task=N` break with the plugin). On `GPU-S`, pass `-n 2 -c 26 --gres=gpu:2`. Never add `--exclusive` on `GPU-1` or `GPU-1A` (pends forever).
+- **Walltime:** Set a realistic `-t` in `sbatch` (omitting `-t` requests full QoS wall and misses backfill gaps).
 
 ## Interactive, batch, and placeholder shell
 
-| Mode | Command | `-t` behavior | Survives SSH drop | Use for |
+| Mode | Command | `-t` behavior | Survives SSH drop | Best for |
 |---|---|---|---|---|
-| Interactive | `salloc -p <P>` | Honored on `TINY`; forced to `48h` (CPU) or `12h` (GPU) elsewhere | No (`--no-shell` survives) | Short debugging or SIF pull on `TINY` |
+| Interactive | `salloc -p <P>` | Honored on `TINY`; forced `48h` CPU / `12h` GPU elsewhere | No (`--no-shell` survives) | Quick debug or SIF pull on `TINY` |
 | Batch | `sbatch job.sh` | Respected up to QoS wall | Yes | Real runs, training, sweeps |
-| Placeholder shell | `sbatch --wrap 'sleep infinity'` + `srun --overlap` | Respected (fits CPU and GPU backfill gaps) | Yes (reattach via `srun`) | Interactive work on busy queues or unstable SSH |
-
-Placeholder shell recipe:
+| Placeholder | `sbatch --wrap 'sleep infinity'` + `srun --overlap` | Respected (fits backfill gaps) | Yes (reattach via `srun`) | Interactive work on busy queues |
 
 ```bash
 JOB=$(sbatch --parsable -p GPU-1 -t 01:00:00 -o /dev/null --wrap 'sleep infinity')
 while squeue -h -j "$JOB" -o %T | grep -qE 'PENDING|CONFIGURING'; do sleep 5; done
 srun --jobid "$JOB" --overlap --pty bash
-# Exiting bash does not stop sleep infinity. Always cancel when done:
+# Exiting bash does not end sleep infinity:
 scancel "$JOB"
 ```
 
-For non-interactive commands inside a placeholder job, pass `-N1 -n1 bash -lc "..."` so the command runs once (not `num_tasks` times) and `module load` works. For sweeps, use `--array=1-100%4` and `%x_%A_%a.log`; every running array task counts against `maxJobsPerUser`.
+- Run non-interactive commands inside a placeholder job with `srun --jobid "$JOB" --overlap -N1 -n1 bash -lc "..."` (avoids running `num_tasks` copies and enables `module load`).
+- Throttle sweeps with `--array=1-100%4` and `-o %x_%A_%a.log` (every running task counts toward `maxJobsPerUser`).
 
-## Storage, CUDA, SSH, and runtime traps
+## Environment, storage, CUDA, and SSH
 
-- **Connect to `hakusan1.jaist.ac.jp` or `hakusan2.jaist.ac.jp` (campus network or JAIST SSL-VPN).** Port 22 on bare `hakusan` is firewalled. Both login nodes share `$HOME`.
-- **Guard `~/.bashrc` against `conda init` hangs.** Put `case $- in *i*) ;; *) return ;; esac` at the top of `~/.bashrc` so non-interactive SSH does not hang on NFS. Enable `ControlMaster=auto`, `ControlPersist=600`, and `ServerAliveInterval=30`.
-- **`$HOME` is shared NFS; `/tmp` is node-local.** Files in `/tmp` on a login node do not exist on compute nodes. Stage large weights to `/tmp/$USER/...` inside jobs for faster reads. Do not run `grep -rl` on `/JOBs` or copy legacy PBS scripts from `/Samples/kagayaki/`.
-- **Match PyTorch CUDA wheels to `nvidia-smi` on a GPU node.** Install without `--no-deps` so `nvidia-*-cu12*` libraries stay aligned. For vLLM, flashinfer, or triton JIT builds, run `module load cuda/<ver>` inside `bash -lc`, export `CUDA_HOME=$(dirname $(dirname $(which nvcc)))`, and put the venv's `bin` on `PATH`.
-- **Pre-download Hugging Face or Ollama weights on `VM-CPU`.** Store them in shared `HF_HOME` or `OLLAMA_MODELS`, then export `HF_HUB_OFFLINE=1` inside GPU jobs.
-- **Avoid system Python `3.11.0rc1` on `VM-CPU`.** Use `uv venv --python-preference only-managed --python 3.11` or Python 3.12.
-- **Tunnel compute-node services with auth enabled.** Compute nodes are reachable on the campus network; enable an API key or token on bound services, find the node with `squeue -j <id> -h -o %N`, and forward with `ssh -L 127.0.0.1:<local>:<node>:<remote> <user>@hakusan2`.
-- **Avoid bare `pkill -f pattern` over `ssh` or `srun`.** Use `pkill -f '[p]attern'` so it does not kill its own wrapper shell.
+- **SSH:** Connect to `hakusan1.jaist.ac.jp` or `hakusan2.jaist.ac.jp` on campus or JAIST SSL-VPN (bare `hakusan` port 22 is firewalled). Put `case $- in *i*) ;; *) return ;; esac` at the top of `~/.bashrc` so `conda init` does not hang non-interactive SSH; enable `ControlMaster=auto`, `ControlPersist=600`, `ServerAliveInterval=30`.
+- **Storage:** `$HOME` is shared NFS; `/tmp` is node-local. Stage large weights to `/tmp/$USER/...` inside jobs. Skip `grep -rl /JOBs` and `/Samples/kagayaki/` (legacy PBS).
+- **Python and CUDA:** Match PyTorch CUDA wheels to GPU `nvidia-smi` without `--no-deps`. For JIT kernels (vLLM/flashinfer/triton), run `module load cuda/<ver>` in `bash -lc`, export `CUDA_HOME=$(dirname $(dirname $(which nvcc)))`, and keep venv `bin` on `PATH`. On `VM-CPU`, avoid system Python `3.11.0rc1` (`uv venv --python-preference only-managed --python 3.11` or 3.12).
+- **Weights:** Pre-download HF/Ollama models on `VM-CPU` into shared `HF_HOME`/`OLLAMA_MODELS`, then set `HF_HUB_OFFLINE=1` in GPU jobs.
+- **Services and cleanup:** Enable auth/token on compute-node servers (reachable on campus network) and tunnel with `ssh -L 127.0.0.1:<local>:<node>:<remote> <user>@hakusan2` (`squeue -j <id> -h -o %N`). Use `pkill -f '[p]attern'` over `ssh`/`srun`.
 
 ## Containers (SingularityCE)
 
-Read `references/containers.md` before building or running containers:
-
-- On `VM-CPU` compute nodes, load `module load singularity/4.1.0` inside `bash -lc` (on login nodes `singularity` is already on `PATH`).
-- Pull Docker/OCI images to local `.sif` files on a compute node with `SINGULARITY_CACHEDIR` and `SINGULARITY_TMPDIR` outside `~/.singularity`. Run with `singularity exec` (`--nv` for GPUs, `--bind` for extra paths).
-- `--fakeroot` is unavailable (`/etc/subgid` missing). Use `--userns` for root-`0600` files, `--cleanenv --env PYTHONNOUSERSITE=1` to stop host `~/.local` leakage, and bound directories for persistent outputs.
+Open `references/containers.md` for full recipes:
+- On `VM-CPU`, run `module load singularity/4.1.0` in `bash -lc` (login nodes have `singularity` on `PATH`).
+- Pull Docker/OCI images to local `.sif` on a compute node with `SINGULARITY_CACHEDIR`/`SINGULARITY_TMPDIR` outside `~/.singularity`; run with `singularity exec` (`--nv` for GPUs, `--bind` for extra paths).
+- `--fakeroot` is unavailable; use `--userns` for root-`0600` files, `--cleanenv --env PYTHONNOUSERSITE=1` against `~/.local` leakage, and `--bind` paths for outputs.
 
 ## Check status and troubleshoot
 
-- `sbatch --test-only job.sh` checks flags and QoS rejections only (`salloc` has no `--test-only`). Neither `--test-only` nor `squeue --start` reliably predicts start time; check `squeue -u "$USER"` after submitting or resuming a session.
-- `sinfo` and `scontrol show partition` print `MaxTime=UNLIMITED`; check `sacctmgr show qos` for real wall limits.
-- Pending `GPU-1`/`GPU-1A` jobs can display `gres/gpu:h100-20c=1` in `scontrol` (alphabetical placeholder) before allocating A40/A100; do not cancel them for that. For multi-partition jobs (`-p A,B`), check `squeue -P` and `scontrol show job <id>` because `squeue` prints only one `Reason`.
-- Check peak memory after completion with `sacct -j <id> --format=JobID,JobName,State,Elapsed,MaxRSS,ExitCode` (omit `-X` to see `srun` steps inside placeholder jobs). Check fair-share and priority with `sshare -U -l` and `sprio -l -u "$USER"`.
-- Inside a compute node, `free -h` and `mpstat` show whole-node stats, not your cgroup cap.
+- Use `sbatch --test-only` only for flag/QoS validation (`salloc` has no `--test-only`). Ignore `--test-only` and `squeue --start` start times; check `squeue -u "$USER"` after submitting or resuming.
+- Check `sacctmgr show qos` for real wall limits (`sinfo`/`scontrol` print `MaxTime=UNLIMITED`).
+- Ignore `gres/gpu:h100-20c=1` on pending `GPU-1`/`GPU-1A` jobs (alphabetical placeholder). For multi-partition jobs (`-p A,B`), use `squeue -P` and `scontrol show job <id>`.
+- Check finished peak memory with `sacct -j <id> --format=JobID,JobName,State,Elapsed,MaxRSS,ExitCode` (omit `-X` for `srun` steps). Check fair-share/priority with `sshare -U -l` and `sprio -l -u "$USER"`.
+- `free -h` and `mpstat` show whole-node stats, not your cgroup cap.

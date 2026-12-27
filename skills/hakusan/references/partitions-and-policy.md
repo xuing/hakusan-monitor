@@ -10,7 +10,7 @@ sacctmgr show qos format=Name,MaxTRES,MaxWall,GrpJobs,MaxJobsPU,MaxSubmitPU,MinT
 
 ## Memory per core (`DefMemPerCPU == MaxMemPerCPU`)
 
-Effective memory is `cores * DefMemPerCPU`. Requesting `--mem` above `cores * DefMemPerCPU` forces Slurm to add cores; exceeding the QoS core cap or node cores fails or pends forever on `QOSMaxCpuPerJobLimit`. On multi-node jobs, `--mem` is per node, not job total.
+Omit `--mem` unless needed (Slurm gives `cores * DefMemPerCPU`, per node on multi-node jobs; exceeding it adds cores and hits `QOSMaxCpuPerJobLimit`).
 
 | Pool | Partitions | `DefMemPerCPU` | Node shape | Safe single-node `--mem` ceiling |
 |---|---|---|---|---|
